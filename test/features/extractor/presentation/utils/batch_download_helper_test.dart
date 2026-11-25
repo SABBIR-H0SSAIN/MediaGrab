@@ -12,6 +12,7 @@ import 'package:mediagrab/features/extractor/domain/entities/media_info.dart';
 import 'package:mediagrab/features/extractor/domain/entities/stream_info.dart';
 import 'package:mediagrab/features/extractor/presentation/providers/extractor_provider.dart';
 import 'package:mediagrab/features/extractor/presentation/utils/batch_download_helper.dart';
+import 'package:mediagrab/features/settings/presentation/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Extractor extends BaseExtractor {
@@ -172,4 +173,83 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'audio-only batch downloads honor settings.defaultAudioFormat extension',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final extractor = _Extractor();
+      final engine = DownloadEngine(
+        customDownloadExecution:
+            ({
+              required task,
+              required stream,
+              required targetPath,
+              required onProgress,
+              required onComplete,
+              required onError,
+            }) async {},
+      );
+      addTearDown(engine.dispose);
+      List<DownloadTask>? queued;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            extractorFactoryProvider.overrideWithValue(
+              ExtractorFactory(extractors: [extractor]),
+            ),
+            downloadEngineProvider.overrideWithValue(engine),
+            connectivityProvider.overrideWithValue(null),
+            settingsProvider.overrideWith(
+              (ref) =>
+                  SettingsNotifier()
+                    ..state = const SettingsState(defaultAudioFormat: 'MP3'),
+            ),
+          ],
+          child: MaterialApp(
+            home: Consumer(
+              builder:
+                  (context, ref, _) => TextButton(
+                    onPressed: () async {
+                      queued = await enqueueBatchMediaDownloads(
+                        ref: ref,
+                        targetDirectory: '/tmp',
+                        prepared: const [
+                          PreparedDownload(
+                            sourceUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+                            media: MediaInfo(
+                              id: 'abcdefghijk',
+                              title: 'Audio Track',
+                              thumbnailUrl: '',
+                              duration: Duration.zero,
+                              uploader: 'Uploader',
+                              platform: PlatformType.youtube,
+                            ),
+                            stream: StreamInfo(
+                              url: 'https://cdn.example/audio',
+                              qualityLabel: '128 kbps',
+                              codec: 'aac',
+                              container: 'm4a',
+                              bitrate: 128000,
+                              isAudioOnly: true,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                    child: const Text('Queue Audio'),
+                  ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Queue Audio'));
+      await tester.pumpAndSettle();
+
+      expect(queued, hasLength(1));
+      expect(queued!.single.filePath, endsWith('.mp3'));
+    },
+  );
 }

@@ -45,9 +45,16 @@ class DownloadTile extends StatelessWidget {
   /// Formats quality and codec into a pill label, e.g. "1080p • MP4" or "320 kbps • MP3".
   static String formatQualityPill(DownloadTask task) {
     final stream = task.selectedStream;
-    final container =
+    var container =
         stream.container.isNotEmpty ? stream.container.toUpperCase() : 'MP4';
     if (stream.isAudioOnly) {
+      final path = task.filePath;
+      if (path != null && path.contains('.')) {
+        final ext = path.split('.').last.trim().toUpperCase();
+        if (ext == 'MP3' || ext == 'M4A' || ext == 'OPUS' || ext == 'AAC') {
+          container = ext;
+        }
+      }
       final audioLabel =
           stream.formattedBitrate.isNotEmpty
               ? stream.formattedBitrate
@@ -512,8 +519,11 @@ class DownloadTile extends StatelessWidget {
     final isDownloading = currentTask.status == DownloadStatus.downloading;
     final isPaused = currentTask.status.isPaused;
     final isMerging = currentTask.status == DownloadStatus.merging;
+    final isConverting = currentTask.status == DownloadStatus.converting;
+    final isProcessing = isMerging || isConverting;
     final isFailed = currentTask.status.isFailed;
     final isQueued = currentTask.status == DownloadStatus.queued;
+    final isCancelled = currentTask.status == DownloadStatus.cancelled;
     final showProgress = currentTask.status.isActive || isPaused;
 
     final downloaded = currentTask.downloadedBytes ?? 0;
@@ -633,6 +643,26 @@ class DownloadTile extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            if (isCancelled)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      theme.colorScheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'Cancelled',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.outline,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ],
@@ -656,13 +686,13 @@ class DownloadTile extends StatelessWidget {
                             tween: Tween<double>(
                               begin: 0.0,
                               end:
-                                  isMerging
+                                  isProcessing
                                       ? 0.95
                                       : currentTask.progress.clamp(0.0, 1.0),
                             ),
                             builder: (context, animatedProgress, _) {
                               return LinearProgressIndicator(
-                                value: isMerging ? null : animatedProgress,
+                                value: isProcessing ? null : animatedProgress,
                                 backgroundColor:
                                     theme.colorScheme.surfaceContainerHighest,
                                 valueColor: AlwaysStoppedAnimation<Color>(
@@ -676,7 +706,7 @@ class DownloadTile extends StatelessWidget {
                           )
                           : LinearProgressIndicator(
                             value:
-                                isMerging
+                                isProcessing
                                     ? null
                                     : currentTask.progress.clamp(0.0, 1.0),
                             backgroundColor:
@@ -727,6 +757,8 @@ class DownloadTile extends StatelessWidget {
                     Text(
                       isMerging
                           ? 'Merging...'
+                          : isConverting
+                          ? 'Converting...'
                           : (isPaused
                               ? 'Paused (${currentTask.formattedProgress})'
                               : currentTask.formattedProgress),

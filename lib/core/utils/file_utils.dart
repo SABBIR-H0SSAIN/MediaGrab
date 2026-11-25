@@ -114,6 +114,24 @@ const Set<String> _imageExtensions = {
   'svg',
 };
 
+/// Resolves the output file extension for an audio-only download, honoring
+/// the user's preferred audio format (`MP3`, `M4A`, `OPUS`) when configured.
+String resolveAudioOutputExtension(
+  String sourceContainer, {
+  String? preferredAudioFormat,
+}) {
+  final preferred =
+      (preferredAudioFormat ?? '').replaceAll('.', '').trim().toLowerCase();
+  if (preferred == 'mp3' || preferred == 'm4a' || preferred == 'opus') {
+    return preferred;
+  }
+  final clean = sourceContainer.replaceAll('.', '').trim().toLowerCase();
+  if (clean.isEmpty || clean == 'mp4') {
+    return 'm4a';
+  }
+  return clean;
+}
+
 /// Detects the [FileType] from a file path, filename, or URL based on its extension.
 FileType getFileType(String path) {
   if (path.trim().isEmpty) return FileType.other;

@@ -192,6 +192,26 @@ void main() {
       batchUrlKey('https://facebook.com/share/v/example/?fbclid=abc'),
       batchUrlKey('https://facebook.com/share/v/example/'),
     );
+    expect(
+      isCompleteBatchVideoUrl('https://www.instagram.com/share/reel/BAxyz987/'),
+      isTrue,
+    );
+    expect(
+      batchUrlKey('https://www.instagram.com/share/reel/BAxyz987/?igsh=123'),
+      batchUrlKey('https://instagram.com/share/reel/BAxyz987/'),
+    );
+    expect(
+      isCompleteBatchVideoUrl(
+        'https://www.instagram.com/stories/creator_name/3344556677889900/',
+      ),
+      isTrue,
+    );
+    expect(
+      batchUrlKey(
+        'https://www.instagram.com/stories/creator_name/3344556677889900/?utm_source=ig',
+      ),
+      'instagram:story:3344556677889900',
+    );
   });
 
   test(

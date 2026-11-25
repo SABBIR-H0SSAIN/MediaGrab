@@ -79,11 +79,12 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
 
         final cleanContainer = stream.container.replaceAll('.', '').trim();
         final ext =
-            cleanContainer.isNotEmpty
-                ? (stream.isAudioOnly && cleanContainer == 'mp4'
-                    ? 'm4a'
-                    : cleanContainer)
-                : (stream.isAudioOnly ? 'm4a' : 'mp4');
+            stream.isAudioOnly
+                ? resolveAudioOutputExtension(
+                  cleanContainer,
+                  preferredAudioFormat: settings.defaultAudioFormat,
+                )
+                : (cleanContainer.isNotEmpty ? cleanContainer : 'mp4');
         final sanitizedTitle = sanitizeFilename(mediaInfo.title);
         final targetPath = '$baseDir/$sanitizedTitle.$ext';
 
@@ -98,16 +99,10 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
               );
 
           if (context.mounted) {
-            if (Navigator.of(context).canPop()) {
-              Navigator.of(context).pop();
-            }
             ref.read(downloadsSelectedTabProvider.notifier).state = 0;
-            try {
-              context.go('/downloads?tab=active');
-            } catch (_) {
-              try {
-                context.push('/downloads?tab=active');
-              } catch (_) {}
+            final router = GoRouter.maybeOf(context);
+            if (router != null) {
+              router.go('/downloads?tab=active');
             }
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(

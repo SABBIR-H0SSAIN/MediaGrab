@@ -172,11 +172,11 @@ class SettingsScreen extends ConsumerWidget {
     } catch (_) {}
   }
 
-  void _openLicenses(BuildContext context) {
+  void _openLicenses(BuildContext context, String appVersion) {
     showLicensePage(
       context: context,
       applicationName: AppConstants.appName,
-      applicationVersion: 'v${AppConstants.appVersion}',
+      applicationVersion: appVersion,
       applicationIcon: const MediaGrabMark(size: 64),
     );
   }
@@ -465,7 +465,7 @@ class SettingsScreen extends ConsumerWidget {
                   style: TextStyle(color: subColor, fontSize: 12),
                 ),
                 trailing: Icon(Icons.chevron_right_rounded, color: iconColor),
-                onTap: () => _openLicenses(context),
+                onTap: () => _openLicenses(context, appVersion),
               ),
             ],
           ),

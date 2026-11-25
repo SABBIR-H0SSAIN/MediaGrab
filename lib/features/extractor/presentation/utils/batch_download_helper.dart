@@ -111,12 +111,17 @@ Future<List<DownloadTask>> enqueueBatchMediaDownloads({
       }
       final container = selected.container.replaceAll('.', '').trim();
       final ext =
-          selected.isAudioOnly && container == 'mp4' ? 'm4a' : container;
+          selected.isAudioOnly
+              ? resolveAudioOutputExtension(
+                container,
+                preferredAudioFormat: settings.defaultAudioFormat,
+              )
+              : (container.isEmpty ? 'mp4' : container);
       final name = sanitizeFilename('${media.title} [${media.id}]');
       final task = await downloadManager.startDownload(
         media,
         selected,
-        '$baseDir/$name.${ext.isEmpty ? 'mp4' : ext}',
+        '$baseDir/$name.$ext',
         audioStream: companion,
       );
       tasks.add(task);

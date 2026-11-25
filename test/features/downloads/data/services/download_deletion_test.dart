@@ -1,10 +1,16 @@
 import 'dart:io';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mediagrab/core/utils/file_utils.dart';
 import 'package:mediagrab/core/utils/url_parser.dart';
 import 'package:mediagrab/features/downloads/data/services/download_engine.dart';
 import 'package:mediagrab/features/downloads/data/services/download_registry.dart';
+import 'package:mediagrab/features/downloads/domain/entities/download_task.dart';
+import 'package:mediagrab/features/downloads/domain/enums/download_status.dart';
+import 'package:mediagrab/features/downloads/presentation/providers/download_manager_provider.dart';
+import 'package:mediagrab/features/extractor/domain/entities/media_info.dart';
+import 'package:mediagrab/features/extractor/domain/entities/stream_info.dart';
 import 'package:mediagrab/features/library/presentation/providers/library_provider.dart';
 
 void main() {
@@ -124,4 +130,67 @@ void main() {
       hasLength(1),
     );
   });
+
+  test(
+    'clearCompleted without deleteFiles preserves registry records and Library items',
+    () async {
+      final file = await File(
+        '${directory.path}/keep_in_library.mp4',
+      ).writeAsBytes([1, 2, 3, 4]);
+      await register(file.path);
+      final downloader = engine();
+      addTearDown(downloader.dispose);
+
+      final completedTask = DownloadTask(
+        id: 'saved',
+        mediaInfo: const MediaInfo(
+          id: 'saved',
+          title: 'Saved video',
+          thumbnailUrl: '',
+          duration: Duration(seconds: 30),
+          uploader: 'Tester',
+          platform: PlatformType.facebook,
+        ),
+        selectedStream: const StreamInfo(
+          url: 'https://example.com/video.mp4',
+          qualityLabel: '720p',
+          codec: 'avc1',
+          container: 'mp4',
+        ),
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        filePath: file.path,
+        createdAt: DateTime.now(),
+        completedAt: DateTime.now(),
+      );
+      downloader.updateTaskDirectly(completedTask);
+
+      final container = ProviderContainer(
+        overrides: [
+          downloadEngineProvider.overrideWithValue(downloader),
+          downloadRegistryProvider.overrideWithValue(registry),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(downloadManagerProvider.notifier).setTasks([
+        completedTask,
+      ]);
+      await container.read(libraryProvider.notifier).refresh();
+      expect(container.read(libraryProvider), hasLength(1));
+
+      await container
+          .read(downloadManagerProvider.notifier)
+          .clearCompleted(deleteFiles: false);
+
+      expect(downloader.getCompletedDownloads(), isEmpty);
+      expect(await file.exists(), isTrue);
+      expect(
+        await registry.getCompletedRecords(verifyFileExists: true),
+        hasLength(1),
+      );
+      expect(container.read(libraryProvider), hasLength(1));
+      expect(container.read(libraryProvider).single.id, 'saved');
+    },
+  );
 }

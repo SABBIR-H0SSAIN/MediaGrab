@@ -99,6 +99,24 @@ void main() {
           'Cxyz123',
         );
         expect(extractor.extractShortcode('DA12345678'), 'DA12345678');
+        expect(
+          extractor.extractShortcode(
+            'https://www.instagram.com/share/reel/BAxyz987/',
+          ),
+          'BAxyz987',
+        );
+        expect(
+          extractor.extractShortcode(
+            'https://www.instagram.com/share/p/SHpost123/',
+          ),
+          'SHpost123',
+        );
+        expect(
+          extractor.extractShortcode(
+            'https://www.instagram.com/stories/creator_name/3344556677889900/',
+          ),
+          '3344556677889900',
+        );
         expect(extractor.extractShortcode(''), isNull);
       },
     );
@@ -280,6 +298,82 @@ void main() {
           throwsA(isA<StateError>()),
         );
 
+        igExtractor.close();
+      },
+    );
+
+    test(
+      'getStreams resolves /share/reel/ link directly and extracts video streams',
+      () async {
+        const mockShareHtml = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <meta property="og:video" content="https://scontent.cdninstagram.com/v/t50/shared_reel.mp4" />
+</head>
+<body></body>
+</html>
+''';
+        final requestedUrls = <String>[];
+        final dio =
+            Dio()
+              ..httpClientAdapter = _MockHttpClientAdapter((options) async {
+                requestedUrls.add(options.uri.toString());
+                return ResponseBody.fromString(
+                  mockShareHtml,
+                  200,
+                  headers: {
+                    Headers.contentTypeHeader: [Headers.textPlainContentType],
+                  },
+                );
+              });
+
+        final igExtractor = InstagramExtractor(dio: dio);
+        final streams = await igExtractor.getStreams(
+          'https://www.instagram.com/share/reel/BAxyz987/',
+        );
+
+        expect(
+          requestedUrls.first,
+          contains('/share/reel/BAxyz987/'),
+        );
+        expect(streams.isNotEmpty, isTrue);
+        expect(
+          streams.first.url,
+          'https://scontent.cdninstagram.com/v/t50/shared_reel.mp4',
+        );
+        igExtractor.close();
+      },
+    );
+
+    test(
+      'getStreams throws clear Story error when Instagram Story is unavailable',
+      () async {
+        final dio =
+            Dio()
+              ..httpClientAdapter = _MockHttpClientAdapter((options) async {
+                return ResponseBody.fromString(
+                  '<html><body>Login required</body></html>',
+                  200,
+                  headers: {
+                    Headers.contentTypeHeader: [Headers.textPlainContentType],
+                  },
+                );
+              });
+
+        final igExtractor = InstagramExtractor(dio: dio);
+        await expectLater(
+          igExtractor.getStreams(
+            'https://www.instagram.com/stories/creator/3344556677889900/',
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('Instagram Stories'),
+            ),
+          ),
+        );
         igExtractor.close();
       },
     );

@@ -130,9 +130,7 @@ class MediaGridItem extends ConsumerWidget {
                       if (onDelete != null) {
                         onDelete!();
                       } else {
-                        ref
-                            .read(libraryProvider.notifier)
-                            .removeItem(item.id, deletePhysicalFile: true);
+                        _confirmAndDelete(context, ref);
                       }
                     },
                   ),
@@ -143,6 +141,53 @@ class MediaGridItem extends ConsumerWidget {
         );
       },
     );
+  }
+
+  Future<void> _confirmAndDelete(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Delete Download'),
+            content: Text('Delete "${item.title}" from device storage?'),
+            actionsAlignment: MainAxisAlignment.end,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                ),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref
+          .read(libraryProvider.notifier)
+          .removeItem(item.id, deletePhysicalFile: true);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File deleted from device')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not delete file from storage. Check storage permissions and try again.',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   void _showInfoDialog(BuildContext context) {

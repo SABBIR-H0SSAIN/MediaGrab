@@ -227,12 +227,18 @@ class DownloadRegistry {
   static const String registryFileName = 'mediagrab_registry.json';
 
   final SharedPreferences? _prefs;
+  final Directory? _backupDirectory;
   final Map<String, DownloadRecord> _cache = {};
   bool _initialized = false;
   Future<void>? _initializing;
   Future<void> _pendingWrite = Future.value();
 
-  DownloadRegistry({SharedPreferences? prefs}) : _prefs = prefs;
+  DownloadRegistry({SharedPreferences? prefs, Directory? backupDirectory})
+    : _prefs = prefs,
+      _backupDirectory = backupDirectory;
+
+  /// Whether a completed record with [id] is currently loaded in the registry.
+  bool contains(String id) => _cache.containsKey(id);
 
   /// Initializes the registry from persistent storage.
   Future<void> init() {
@@ -248,13 +254,19 @@ class DownloadRegistry {
       final prefs = _prefs ?? await SharedPreferences.getInstance();
       final jsonStr = prefs.getString(prefsKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
-        loadedPreferences = true;
-        final List<dynamic> list = json.decode(jsonStr);
-        for (final item in list) {
-          if (item is Map<String, dynamic>) {
-            final record = DownloadRecord.fromJson(item);
-            if (record.id.isNotEmpty) {
-              _cache[record.id] = record;
+        final decoded = json.decode(jsonStr);
+        if (decoded is List<dynamic>) {
+          loadedPreferences = true;
+          for (final item in decoded) {
+            if (item is Map<String, dynamic>) {
+              try {
+                final record = DownloadRecord.fromJson(item);
+                if (record.id.isNotEmpty) {
+                  _cache[record.id] = record;
+                }
+              } catch (e) {
+                debugPrint('DownloadRegistry: Skipping malformed record: $e');
+              }
             }
           }
         }
@@ -266,17 +278,27 @@ class DownloadRegistry {
     // 2. Fallback / Merge from documents file
     try {
       if (!loadedPreferences &&
-          !Platform.environment.containsKey('FLUTTER_TEST')) {
-        final docDir = await getApplicationDocumentsDirectory();
+          (_backupDirectory != null ||
+              !Platform.environment.containsKey('FLUTTER_TEST'))) {
+        final docDir =
+            _backupDirectory ?? await getApplicationDocumentsDirectory();
         final file = File('${docDir.path}/$registryFileName');
         if (await file.exists()) {
           final fileContent = await file.readAsString();
-          final List<dynamic> list = json.decode(fileContent);
-          for (final item in list) {
-            if (item is Map<String, dynamic>) {
-              final record = DownloadRecord.fromJson(item);
-              if (record.id.isNotEmpty && !_cache.containsKey(record.id)) {
-                _cache[record.id] = record;
+          final decoded = json.decode(fileContent);
+          if (decoded is List<dynamic>) {
+            for (final item in decoded) {
+              if (item is Map<String, dynamic>) {
+                try {
+                  final record = DownloadRecord.fromJson(item);
+                  if (record.id.isNotEmpty && !_cache.containsKey(record.id)) {
+                    _cache[record.id] = record;
+                  }
+                } catch (e) {
+                  debugPrint(
+                    'DownloadRegistry: Skipping malformed backup record: $e',
+                  );
+                }
               }
             }
           }
@@ -366,8 +388,10 @@ class DownloadRegistry {
     }
 
     try {
-      if (!Platform.environment.containsKey('FLUTTER_TEST')) {
-        final docDir = await getApplicationDocumentsDirectory();
+      if (_backupDirectory != null ||
+          !Platform.environment.containsKey('FLUTTER_TEST')) {
+        final docDir =
+            _backupDirectory ?? await getApplicationDocumentsDirectory();
         final file = File('${docDir.path}/$registryFileName');
         await file.writeAsString(jsonStr, flush: true);
       }

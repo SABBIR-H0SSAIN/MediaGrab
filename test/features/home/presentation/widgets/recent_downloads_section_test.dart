@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mediagrab/core/utils/url_parser.dart';
 import 'package:mediagrab/features/downloads/domain/entities/download_task.dart';
 import 'package:mediagrab/features/downloads/domain/enums/download_status.dart';
@@ -151,5 +152,58 @@ void main() {
       await tester.pump();
       expect(tappedTask, equals(task));
     });
+
+    testWidgets(
+      'tapping an in-progress card routes to Active tab (/downloads?tab=active)',
+      (tester) async {
+        final activeTask = createDummyTask(
+          id: 'active-1',
+          title: 'Active Download Card',
+          quality: '1080p',
+          status: DownloadStatus.downloading,
+          progress: 0.5,
+        );
+        String? navigatedTab;
+        final router = GoRouter(
+          initialLocation: '/',
+          routes: [
+            GoRoute(
+              path: '/',
+              builder:
+                  (_, _) => const Scaffold(body: RecentDownloadsSection()),
+            ),
+            GoRoute(
+              path: '/downloads',
+              builder: (_, state) {
+                navigatedTab = state.uri.queryParameters['tab'];
+                return Scaffold(body: Text('Downloads tab: $navigatedTab'));
+              },
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            recentDownloadsProvider.overrideWithValue([activeTask]),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+
+        await tester.tap(find.text('Active Download Card'));
+        await tester.pumpAndSettle();
+
+        expect(navigatedTab, 'active');
+        expect(container.read(downloadsSelectedTabProvider), 0);
+      },
+    );
   });
 }

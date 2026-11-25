@@ -51,7 +51,10 @@ class QuickActionsRow extends ConsumerWidget {
     context.push('/media-info?url=${Uri.encodeComponent(url)}');
   }
 
-  void _showSupportedSites(BuildContext context) {
+  void _showSupportedSites(
+    BuildContext context, {
+    PlatformType? highlighted,
+  }) {
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -63,7 +66,7 @@ class QuickActionsRow extends ConsumerWidget {
             title: 'Supported Platforms',
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
                 child: Text(
                   'Download videos and audio from these platforms. Availability depends on the source.',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -76,15 +79,17 @@ class QuickActionsRow extends ConsumerWidget {
                 circleColor: AppColors.youtubeRed,
                 title: 'YouTube',
                 desc: 'Videos, Shorts, playlists and audio.',
+                highlighted: highlighted == PlatformType.youtube,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               _buildSiteItem(
                 context,
                 circleColor: AppColors.facebookBlue,
                 title: 'Facebook',
                 desc: 'Public videos, Watch links and Reels.',
+                highlighted: highlighted == PlatformType.facebook,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               _buildSiteItem(
                 context,
                 gradient: LinearGradient(
@@ -96,6 +101,7 @@ class QuickActionsRow extends ConsumerWidget {
                 ),
                 title: 'Instagram',
                 desc: 'Reels, video posts and available Stories.',
+                highlighted: highlighted == PlatformType.instagram,
               ),
               const SizedBox(height: 24),
               FilledButton(
@@ -113,46 +119,61 @@ class QuickActionsRow extends ConsumerWidget {
     Gradient? gradient,
     required String title,
     required String desc,
+    bool highlighted = false,
   }) {
-    return Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: circleColor,
-            gradient: gradient,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Center(
-            child: PlatformLogo(platform: title.toLowerCase(), size: 28),
-          ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration:
+          highlighted
+              ? BoxDecoration(
+                color: colorScheme.primaryContainer.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: colorScheme.primary.withValues(alpha: 0.6),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                desc,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 12,
-                ),
-              ),
-            ],
+              )
+              : null,
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: circleColor,
+              gradient: gradient,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: PlatformLogo(platform: title.toLowerCase(), size: 28),
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  desc,
+                  style: TextStyle(
+                    color: colorScheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -279,7 +300,7 @@ class QuickActionsRow extends ConsumerWidget {
                 if (onBrowse != null) {
                   onBrowse!();
                 } else {
-                  _showSupportedSites(context);
+                  _showSupportedSites(context, highlighted: PlatformType.youtube);
                 }
               },
             ),
@@ -288,7 +309,7 @@ class QuickActionsRow extends ConsumerWidget {
               icon: const PlatformLogo(platform: 'facebook'),
               label: 'Facebook',
               onTap: () {
-                _showSupportedSites(context);
+                _showSupportedSites(context, highlighted: PlatformType.facebook);
               },
             ),
             _buildPlatformCircle(
@@ -296,7 +317,10 @@ class QuickActionsRow extends ConsumerWidget {
               icon: const PlatformLogo(platform: 'instagram'),
               label: 'Instagram',
               onTap: () {
-                _showSupportedSites(context);
+                _showSupportedSites(
+                  context,
+                  highlighted: PlatformType.instagram,
+                );
               },
             ),
             _buildPlatformCircle(

@@ -476,4 +476,71 @@ void main() {
       expect(find.text('Basic'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'video-only MP4 selects container-compatible M4A/AAC companion audio even when defaultAudioFormat is OPUS',
+    (tester) async {
+      StreamInfo? downloaded;
+      StreamInfo? companion;
+      await tester.pumpWidget(
+        buildSheetWidget(
+          settings: const SettingsState(defaultAudioFormat: 'OPUS'),
+          streams: [videoStream1, audioStream, audioStream2],
+          onDownloadWithAudio: (video, audio) {
+            downloaded = video;
+            companion = audio;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Download Selected (1080p)'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(downloaded, videoStream1);
+      expect(companion, audioStream);
+    },
+  );
+
+  testWidgets(
+    'QualitySelectorSheet.show disables duplicate modal drag handle',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            streamsProvider(
+              testUrl,
+            ).overrideWith((ref) => Future.value([videoStream1, audioStream])),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder:
+                  (context) => Scaffold(
+                    body: TextButton(
+                      onPressed: () {
+                        QualitySelectorSheet.show(
+                          context,
+                          url: testUrl,
+                        );
+                      },
+                      child: const Text('Open'),
+                    ),
+                  ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Download Options'), findsOneWidget);
+      // Only the inner sheet handle (36x4 Container) should exist; no duplicate
+      // Material BottomSheet drag handle widget is rendered above it.
+      final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+      expect(sheet.showDragHandle, isFalse);
+    },
+  );
 }

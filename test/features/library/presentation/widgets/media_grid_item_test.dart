@@ -153,4 +153,25 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'standalone Delete without onDelete callback shows confirmation dialog before deleting',
+    (tester) async {
+      await tester.pumpWidget(buildTestableWidget(item: testItem));
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('Amazing Flutter Tutorial 2026'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Delete Download'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
 }

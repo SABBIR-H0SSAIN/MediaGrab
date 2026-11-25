@@ -47,6 +47,16 @@ String batchUrlKey(String value) {
         ['p', 'reel', 'reels', 'tv'].contains(parts.first)) {
       return 'instagram:${parts[1]}';
     }
+    if (parts.length > 2 &&
+        parts.first == 'share' &&
+        ['p', 'reel', 'reels'].contains(parts[1])) {
+      return 'instagram:share:${parts[2]}';
+    }
+    if (parts.length > 2 &&
+        parts.first == 'stories' &&
+        RegExp(r'^\d+$').hasMatch(parts[2])) {
+      return 'instagram:story:${parts[2]}';
+    }
   }
   if (platform == PlatformType.facebook) {
     final id =

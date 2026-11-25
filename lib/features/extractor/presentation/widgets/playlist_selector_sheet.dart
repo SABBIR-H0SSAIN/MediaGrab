@@ -28,6 +28,7 @@ class PlaylistSelectorSheet extends ConsumerStatefulWidget {
     return showModalBottomSheet<List<MediaInfo>>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       builder:
           (context) => PlaylistSelectorSheet(

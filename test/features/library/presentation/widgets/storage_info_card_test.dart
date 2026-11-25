@@ -110,5 +110,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(refreshed, isTrue);
+    expect(find.text('Storage Breakdown'), findsOneWidget);
+    final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+    expect(sheet.showDragHandle, isTrue);
   });
 }

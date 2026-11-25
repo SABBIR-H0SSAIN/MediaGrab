@@ -47,6 +47,7 @@ class QualitySelectorSheet extends ConsumerStatefulWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       builder:
           (context) => QualitySelectorSheet(
@@ -168,6 +169,37 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
       }
     }
     return audioStreams.first;
+  }
+
+  StreamInfo? _bestCompanionAudio(
+    StreamInfo videoStream,
+    List<StreamInfo> audioStreams,
+  ) {
+    if (!videoStream.isVideoOnly || audioStreams.isEmpty) return null;
+    if (widget.initialAudioStream != null &&
+        widget.initialSelection == videoStream &&
+        audioStreams.contains(widget.initialAudioStream)) {
+      return widget.initialAudioStream;
+    }
+    final isWebm = videoStream.container.toLowerCase() == 'webm';
+    bool isCompatible(StreamInfo audio) {
+      final codec = audio.codec.toLowerCase();
+      final container = audio.container.toLowerCase();
+      return isWebm
+          ? (codec.contains('opus') || container == 'webm')
+          : (codec.contains('mp4a') ||
+              codec.contains('aac') ||
+              container == 'm4a' ||
+              container == 'mp4');
+    }
+
+    final sorted = List<StreamInfo>.from(audioStreams)..sort((a, b) {
+      final aCompat = isCompatible(a);
+      final bCompat = isCompatible(b);
+      if (aCompat != bCompat) return aCompat ? -1 : 1;
+      return (b.bitrate ?? 0).compareTo(a.bitrate ?? 0);
+    });
+    return sorted.first;
   }
 
   List<StreamInfo> _videoOptions(List<StreamInfo> streams) {
@@ -436,6 +468,7 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
       builder: (context, scrollController) {
         StreamInfo? effectiveVideoStream;
         StreamInfo? effectiveAudioStream;
+        StreamInfo? effectiveCompanionAudio;
         StreamInfo? effectiveSelected;
 
         streamsAsync.whenData((streams) {
@@ -466,6 +499,10 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
           final isAudioTab = _tabController.index == 1;
           effectiveSelected =
               isAudioTab ? effectiveAudioStream : effectiveVideoStream;
+          effectiveCompanionAudio =
+              !isAudioTab && effectiveVideoStream != null
+                  ? _bestCompanionAudio(effectiveVideoStream!, audioStreams)
+                  : null;
         });
 
         return Container(
@@ -688,10 +725,10 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
                       onPressed:
                           effectiveSelected != null &&
                                   (!effectiveSelected!.isVideoOnly ||
-                                      effectiveAudioStream != null)
+                                      effectiveCompanionAudio != null)
                               ? () => _triggerDownload(
                                 effectiveSelected!,
-                                effectiveAudioStream,
+                                effectiveCompanionAudio,
                               )
                               : null,
                     ),

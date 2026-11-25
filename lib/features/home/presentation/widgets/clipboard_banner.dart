@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/url_parser.dart';
 import '../providers/home_provider.dart';
 import 'platform_chip.dart';
@@ -109,12 +108,12 @@ class _ClipboardBannerState extends ConsumerState<ClipboardBanner>
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: AppColors.primaryPurple.withValues(alpha: 0.15),
+                    color: theme.colorScheme.primary.withValues(alpha: 0.15),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     Icons.content_paste_go_rounded,
-                    color: AppColors.primaryPurple,
+                    color: theme.colorScheme.primary,
                     size: 19,
                   ),
                 ),
@@ -157,7 +156,8 @@ class _ClipboardBannerState extends ConsumerState<ClipboardBanner>
                 FilledButton(
                   onPressed: () => _handleExtract(detectedUrl),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryPurple,
+                    backgroundColor: theme.colorScheme.primary,
+                    foregroundColor: theme.colorScheme.onPrimary,
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
@@ -167,7 +167,7 @@ class _ClipboardBannerState extends ConsumerState<ClipboardBanner>
                   child: Text(
                     'Extract',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: theme.colorScheme.onPrimary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -6,6 +8,7 @@ class CompletedMediaTile extends StatelessWidget {
   const CompletedMediaTile({
     super.key,
     required this.title,
+    this.thumbnailPath,
     this.thumbnailUrl,
     required this.isAudio,
     required this.platform,
@@ -18,11 +21,33 @@ class CompletedMediaTile extends StatelessWidget {
   });
 
   final String title, platform, format, size;
-  final String? thumbnailUrl, duration;
+  final String? thumbnailPath, thumbnailUrl, duration;
   final bool isAudio;
   final VoidCallback? onPlay;
   final Widget onMenu;
   final EdgeInsetsGeometry margin;
+
+  Widget _buildThumbnail(Widget placeholder) {
+    final localPath = thumbnailPath;
+    if (localPath != null &&
+        localPath.isNotEmpty &&
+        File(localPath).existsSync()) {
+      return Image.file(
+        File(localPath),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => placeholder,
+      );
+    }
+    if (thumbnailUrl != null && thumbnailUrl!.isNotEmpty) {
+      return CachedNetworkImage(
+        imageUrl: thumbnailUrl!,
+        fit: BoxFit.cover,
+        placeholder: (_, _) => placeholder,
+        errorWidget: (_, _, _) => placeholder,
+      );
+    }
+    return placeholder;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,15 +79,7 @@ class CompletedMediaTile extends StatelessWidget {
                     children: [
                       ColoredBox(
                         color: colors.surfaceContainerHighest,
-                        child:
-                            thumbnailUrl != null && thumbnailUrl!.isNotEmpty
-                                ? CachedNetworkImage(
-                                  imageUrl: thumbnailUrl!,
-                                  fit: BoxFit.cover,
-                                  placeholder: (_, _) => placeholder,
-                                  errorWidget: (_, _, _) => placeholder,
-                                )
-                                : placeholder,
+                        child: _buildThumbnail(placeholder),
                       ),
                       if (duration != null)
                         Positioned(

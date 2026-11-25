@@ -211,5 +211,62 @@ void main() {
       await registry2.init();
       expect((await registry2.getCompletedRecords()), isEmpty);
     });
+
+    test(
+      'corrupt primary JSON falls back to mediagrab_registry.json backup',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        final primary = DownloadRegistry(prefs: prefs, backupDirectory: tempDir);
+        await primary.init();
+        await primary.register(
+          DownloadRecord(
+            id: 'backed_up',
+            originalUrl: 'https://youtube.com/watch?v=backup',
+            platform: PlatformType.youtube,
+            title: 'Backed Up Video',
+            mediaType: FileType.video,
+            fileFormat: 'mp4',
+            fileSize: 2048,
+            filePath: '${tempDir.path}/backed_up.mp4',
+            completedAt: DateTime(2026, 3, 1),
+          ),
+        );
+
+        // Corrupt the primary SharedPreferences payload.
+        await prefs.setString('mediagrab_download_registry_v1', '{not valid');
+
+        final salvaged = DownloadRegistry(
+          prefs: prefs,
+          backupDirectory: tempDir,
+        );
+        final records = await salvaged.getCompletedRecords(
+          verifyFileExists: false,
+        );
+        expect(records, hasLength(1));
+        expect(records.single.id, 'backed_up');
+        expect(salvaged.contains('backed_up'), isTrue);
+      },
+    );
+
+    test(
+      'single malformed record in primary JSON does not discard valid records',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'mediagrab_download_registry_v1',
+          '[{"bad": 123}, {"id": "good_1", "originalUrl": "https://example.com/1", "platform": "youtube", "title": "Good", "mediaType": "video", "fileFormat": "mp4", "fileSize": 100, "filePath": "/tmp/good.mp4", "completedAt": "2026-03-01T00:00:00.000"}]',
+        );
+
+        final registry = DownloadRegistry(
+          prefs: prefs,
+          backupDirectory: tempDir,
+        );
+        final records = await registry.getCompletedRecords(
+          verifyFileExists: false,
+        );
+        expect(records, hasLength(1));
+        expect(records.single.id, 'good_1');
+      },
+    );
   });
 }

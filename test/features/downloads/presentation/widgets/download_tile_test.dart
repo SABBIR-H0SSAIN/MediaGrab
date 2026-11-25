@@ -353,5 +353,62 @@ void main() {
         engine.dispose();
       },
     );
+
+    testWidgets(
+      'renders converting state with indeterminate progress bar and Converting status',
+      (tester) async {
+        final convertingTask = DownloadTask(
+          id: 'task-conv-1',
+          mediaInfo: testMediaInfo,
+          selectedStream: const StreamInfo(
+            url: 'https://example.com/audio.mp4',
+            qualityLabel: 'Extract audio',
+            codec: 'aac',
+            container: 'mp4',
+            isAudioOnly: true,
+          ),
+          filePath: '/tmp/audio_track.mp3',
+          status: DownloadStatus.converting,
+          progress: 0.99,
+          createdAt: now,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DownloadTile(task: convertingTask, animate: false),
+            ),
+          ),
+        );
+
+        expect(find.text('Converting...'), findsOneWidget);
+        expect(find.textContaining('MP3'), findsOneWidget);
+        final indicator = tester.widget<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        );
+        expect(indicator.value, isNull);
+      },
+    );
+
+    testWidgets('renders cancelled state with Cancelled badge', (tester) async {
+      final cancelledTask = DownloadTask(
+        id: 'task-cancel-1',
+        mediaInfo: testMediaInfo,
+        selectedStream: testStreamInfo,
+        status: DownloadStatus.cancelled,
+        createdAt: now,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DownloadTile(task: cancelledTask, animate: false),
+          ),
+        ),
+      );
+
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+    });
   });
 }

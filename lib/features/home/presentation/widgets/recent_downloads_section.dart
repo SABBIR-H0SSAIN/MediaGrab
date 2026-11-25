@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../../player/presentation/utils/playback_navigation.dart';
 import '../../../../shared/widgets/brand_artwork.dart';
 import 'package:flutter/material.dart';
@@ -182,8 +183,12 @@ class RecentDownloadsSection extends ConsumerWidget {
             return;
           }
           if (GoRouter.maybeOf(context) != null) {
-            ref.read(downloadsSelectedTabProvider.notifier).state = 1;
-            context.go('/downloads?tab=completed');
+            final isCompleted = task.status == DownloadStatus.completed;
+            ref.read(downloadsSelectedTabProvider.notifier).state =
+                isCompleted ? 1 : 0;
+            context.go(
+              isCompleted ? '/downloads?tab=completed' : '/downloads?tab=active',
+            );
           }
         },
         child: SizedBox(
@@ -200,11 +205,13 @@ class RecentDownloadsSection extends ConsumerWidget {
                     color: theme.colorScheme.surfaceContainerHighest,
                     child:
                         task.mediaInfo.thumbnailUrl.isNotEmpty
-                            ? Image.network(
-                              task.mediaInfo.thumbnailUrl,
+                            ? CachedNetworkImage(
+                              imageUrl: task.mediaInfo.thumbnailUrl,
                               fit: BoxFit.cover,
-                              errorBuilder:
-                                  (_, __, ___) => _buildThumbPlaceholder(theme),
+                              placeholder:
+                                  (_, _) => _buildThumbPlaceholder(theme),
+                              errorWidget:
+                                  (_, _, _) => _buildThumbPlaceholder(theme),
                             )
                             : _buildThumbPlaceholder(theme),
                   ),

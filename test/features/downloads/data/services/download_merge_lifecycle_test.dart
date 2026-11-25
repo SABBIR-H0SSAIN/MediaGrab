@@ -188,4 +188,165 @@ void main() {
     }
     expect(job.engine.getActiveDownloads(), isEmpty);
   });
+
+  group('non-YouTube audio extraction lifecycle', () {
+    const mp4ExtractAudio = StreamInfo(
+      url: 'https://example.com/fb_video.mp4',
+      qualityLabel: 'Extract audio',
+      codec: 'aac',
+      container: 'mp4',
+      isAudioOnly: true,
+    );
+
+    test(
+      'downloads source to _audio.tmp, transitions to converting, and cleans up after completion',
+      () async {
+        final seenStatuses = <DownloadStatus>[];
+        String? capturedInput;
+        String? capturedOutput;
+        final engine = DownloadEngine(
+          audioExtractor: (inputPath, outputPath) async {
+            capturedInput = inputPath;
+            capturedOutput = outputPath;
+            await File(outputPath).writeAsBytes([7, 8, 9]);
+            return true;
+          },
+          customDownloadExecution: ({
+            required task,
+            required stream,
+            required targetPath,
+            required onProgress,
+            required onComplete,
+            required onError,
+          }) async {
+            await File(targetPath).writeAsBytes([1, 2, 3]);
+            await onComplete();
+          },
+        );
+        addTearDown(engine.dispose);
+        final sub = engine.onTasksChanged.listen((tasks) {
+          for (final t in tasks) {
+            seenStatuses.add(t.status);
+          }
+        });
+        addTearDown(sub.cancel);
+
+        final output = '${dir.path}/extracted.mp3';
+        final task = await engine.startDownload(
+          const MediaInfo(
+            id: 'fb-audio',
+            title: 'FB Clip',
+            thumbnailUrl: '',
+            duration: Duration.zero,
+            uploader: '',
+            platform: PlatformType.facebook,
+          ),
+          mp4ExtractAudio,
+          output,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(DownloadEngine.needsAudioExtraction(task, output), isTrue);
+        expect(capturedInput, '${output}_audio.tmp');
+        expect(capturedOutput, output);
+        expect(seenStatuses, contains(DownloadStatus.converting));
+        expect(engine.getTask(task.id)?.status, DownloadStatus.completed);
+        expect(await File(output).readAsBytes(), [7, 8, 9]);
+        expect(await File('${output}_audio.tmp').exists(), isFalse);
+      },
+    );
+
+    test('failed audio extraction preserves _audio.tmp', () async {
+      final engine = DownloadEngine(
+        audioExtractor: (inputPath, outputPath) async => false,
+        customDownloadExecution: ({
+          required task,
+          required stream,
+          required targetPath,
+          required onProgress,
+          required onComplete,
+          required onError,
+        }) async {
+          await File(targetPath).writeAsBytes([1, 2, 3]);
+          await onComplete();
+        },
+      );
+      addTearDown(engine.dispose);
+
+      final output = '${dir.path}/failed.m4a';
+      final task = await engine.startDownload(
+        const MediaInfo(
+          id: 'ig-audio',
+          title: 'IG Clip',
+          thumbnailUrl: '',
+          duration: Duration.zero,
+          uploader: '',
+          platform: PlatformType.instagram,
+        ),
+        mp4ExtractAudio,
+        output,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(engine.getTask(task.id)?.status, DownloadStatus.failed);
+      expect(await File('${output}_audio.tmp').exists(), isTrue);
+    });
+
+    test(
+      'cancelling audio extraction joins converter before removing owned files',
+      () async {
+        final entered = Completer<void>();
+        final exit = Completer<void>();
+        final engine = DownloadEngine(
+          audioExtractor: (inputPath, outputPath) async {
+            entered.complete();
+            await exit.future;
+            await File(outputPath).writeAsBytes([9]);
+            return true;
+          },
+          customDownloadExecution: ({
+            required task,
+            required stream,
+            required targetPath,
+            required onProgress,
+            required onComplete,
+            required onError,
+          }) async {
+            await File(targetPath).writeAsBytes([1, 2, 3]);
+            unawaited(onComplete());
+          },
+        );
+        addTearDown(engine.dispose);
+
+        final output = '${dir.path}/cancelled.mp3';
+        final task = await engine.startDownload(
+          const MediaInfo(
+            id: 'ig-cancel',
+            title: 'IG Cancel',
+            thumbnailUrl: '',
+            duration: Duration.zero,
+            uploader: '',
+            platform: PlatformType.instagram,
+          ),
+          mp4ExtractAudio,
+          output,
+        );
+        await entered.future;
+
+        var stopped = false;
+        final cancel = engine.cancelDownload(task.id).then((_) {
+          stopped = true;
+        });
+        await Future<void>.delayed(Duration.zero);
+        expect(stopped, isFalse);
+        expect(engine.getTask(task.id)?.status, DownloadStatus.cancelled);
+
+        exit.complete();
+        await cancel;
+        expect(stopped, isTrue);
+        expect(await File(output).exists(), isFalse);
+        expect(await File('${output}_audio.tmp').exists(), isFalse);
+      },
+    );
+  });
 }

@@ -39,6 +39,9 @@ typedef FFmpegMergeFunction =
       String outputPath,
     );
 
+typedef FFmpegAudioExtractFunction =
+    Future<bool> Function(String inputPath, String outputPath);
+
 typedef CustomDownloadExecution =
     Future<void> Function({
       required DownloadTask task,
@@ -62,6 +65,7 @@ class DownloadEngine {
   final bg.FileDownloader? _downloader;
   final Dio? _dio;
   final FFmpegMergeFunction? _ffmpegMerger;
+  final FFmpegAudioExtractFunction? _audioExtractor;
   final ExtractorFactory? _extractorFactory;
   final CustomDownloadExecution? _customDownloadExecution;
   final yt_exp.YoutubeExplode? _youtubeExplode;
@@ -73,6 +77,7 @@ class DownloadEngine {
   final Map<String, CancelToken> _mergeTokens = {};
   final Map<String, YoutubeDiagnostics> _youtubeLogs = {};
   final bool _customMerger;
+  final bool _customAudioExtractor;
   Timer? _checkpointTimer;
 
   /// Reconnect native jobs; interrupted in-process work waits for explicit Resume.
@@ -198,6 +203,7 @@ class DownloadEngine {
     bg.FileDownloader? fileDownloader,
     Dio? dio,
     FFmpegMergeFunction? ffmpegMerger,
+    FFmpegAudioExtractFunction? audioExtractor,
     ExtractorFactory? extractorFactory,
     CustomDownloadExecution? customDownloadExecution,
     yt_exp.YoutubeExplode? youtubeExplode,
@@ -207,8 +213,10 @@ class DownloadEngine {
            fileDownloader ??
            (customDownloadExecution != null ? null : bg.FileDownloader()),
        _customMerger = ffmpegMerger != null,
+       _customAudioExtractor = audioExtractor != null,
        _dio = dio,
        _ffmpegMerger = ffmpegMerger,
+       _audioExtractor = audioExtractor,
        _extractorFactory = extractorFactory,
        _customDownloadExecution = customDownloadExecution,
        _youtubeExplode = youtubeExplode,
@@ -559,7 +567,11 @@ class DownloadEngine {
   }
 
   /// Removes a task from the engine record and optionally deletes the output file.
-  Future<void> removeTask(String taskId, {bool deleteFile = false}) async {
+  Future<void> removeTask(
+    String taskId, {
+    bool deleteFile = false,
+    bool removeFromRegistry = true,
+  }) async {
     var task = _tasks[taskId];
     if (task == null && _downloadRegistry != null) {
       final records = await _downloadRegistry.getCompletedRecords(
@@ -587,7 +599,9 @@ class DownloadEngine {
     _pendingAudioStreams.remove(taskId);
     _bgTasks.remove(taskId);
     _taskSpeedTrackers.remove(taskId);
-    await _downloadRegistry?.remove(taskId);
+    if (removeFromRegistry) {
+      await _downloadRegistry?.remove(taskId);
+    }
 
     _tasksListController.add(getAllDownloads());
     await checkpointSession();
@@ -640,6 +654,8 @@ class DownloadEngine {
   }
 
   /// Clears completed downloads history, optionally deleting local files.
+  /// When [deleteFiles] is false, preserves [DownloadRegistry] records so
+  /// downloaded files remain accessible in the Library.
   Future<void> clearCompleted({bool deleteFiles = false}) async {
     final completedIds =
         _tasks.values
@@ -647,7 +663,11 @@ class DownloadEngine {
             .map((t) => t.id)
             .toList();
     for (final id in completedIds) {
-      await removeTask(id, deleteFile: deleteFiles);
+      await removeTask(
+        id,
+        deleteFile: deleteFiles,
+        removeFromRegistry: deleteFiles,
+      );
     }
   }
 
@@ -774,6 +794,20 @@ class DownloadEngine {
   static bool _isYoutube(DownloadTask task) =>
       task.mediaInfo.platform == PlatformType.youtube;
 
+  /// Whether a downloaded audio-only task requires FFmpeg extraction/remuxing
+  /// (e.g., stripping video from a muxed progressive MP4 or converting to MP3/OPUS).
+  @visibleForTesting
+  static bool needsAudioExtraction(DownloadTask task, String targetPath) {
+    if (!task.selectedStream.isAudioOnly) return false;
+    final targetExt = p.extension(targetPath).replaceFirst('.', '').toLowerCase();
+    final sourceContainer =
+        task.selectedStream.container.replaceAll('.', '').trim().toLowerCase();
+    if (sourceContainer == 'mp4' || targetExt == 'mp3') return true;
+    return targetExt.isNotEmpty &&
+        sourceContainer.isNotEmpty &&
+        targetExt != sourceContainer;
+  }
+
   Future<void> _executeTask(DownloadTask task) {
     if (!_isYoutube(task) || _customDownloadExecution != null) {
       return _runTask(task);
@@ -796,8 +830,14 @@ class DownloadEngine {
 
     if (_customDownloadExecution != null) {
       final isVideoOnly = task.selectedStream.isVideoOnly;
+      final needsAudioExtract =
+          _customAudioExtractor && needsAudioExtraction(task, rawTargetPath);
       final downloadPath =
-          isVideoOnly ? '${rawTargetPath}_video.tmp' : rawTargetPath;
+          isVideoOnly
+              ? '${rawTargetPath}_video.tmp'
+              : needsAudioExtract
+              ? '${rawTargetPath}_audio.tmp'
+              : rawTargetPath;
       await _customDownloadExecution(
         task: task,
         stream: task.selectedStream,
@@ -844,7 +884,13 @@ class DownloadEngine {
     }
 
     final isVideoOnly = task.selectedStream.isVideoOnly;
-    final downloadPath = isVideoOnly ? '${targetPath}_video.tmp' : targetPath;
+    final needsAudioExtract = needsAudioExtraction(task, targetPath);
+    final downloadPath =
+        isVideoOnly
+            ? '${targetPath}_video.tmp'
+            : needsAudioExtract
+            ? '${targetPath}_audio.tmp'
+            : targetPath;
 
     final isYouTube =
         task.mediaInfo.platform == PlatformType.youtube ||
@@ -1810,14 +1856,29 @@ class DownloadEngine {
 
   Future<void> _finalizeDownloadedTask(DownloadTask task) async {
     final isVideoOnly = task.selectedStream.isVideoOnly;
+    final targetPath = task.filePath ?? 'download_${task.id}';
 
     if (!isVideoOnly) {
+      if (needsAudioExtraction(task, targetPath) &&
+          (_customDownloadExecution == null || _customAudioExtractor)) {
+        String actualInputPath = '${targetPath}_audio.tmp';
+        final bgTask = _bgTasks[task.id];
+        if (bgTask != null) {
+          try {
+            final bgPath = await bgTask.filePath();
+            if (await File(bgPath).exists()) {
+              actualInputPath = bgPath;
+            }
+          } catch (_) {}
+        }
+        await _extractDownloadedAudio(task, actualInputPath, targetPath);
+        return;
+      }
       await _finishTaskSuccess(task);
       return;
     }
 
     // Video-only stream requires audio stream and FFmpeg merging
-    final targetPath = task.filePath ?? 'download_${task.id}';
     final tempVideoPath = '${targetPath}_video.tmp';
     final tempAudioPath = '${targetPath}_audio.tmp';
 
@@ -1931,6 +1992,72 @@ class DownloadEngine {
       if (!(_tasks[task.id]?.status.isActive ?? false)) return;
       _failTask(task, e.toString().replaceFirst('Exception: ', ''));
     }
+  }
+
+  Future<void> _extractDownloadedAudio(
+    DownloadTask task,
+    String inputPath,
+    String outputPath,
+  ) {
+    final token = CancelToken();
+    _mergeTokens[task.id] = token;
+    late Future<void> run;
+    run = (() async {
+      try {
+        final convertingTask = (_tasks[task.id] ?? task).copyWith(
+          status: DownloadStatus.converting,
+          progress: .95,
+          speedBytesPerSecond: 0,
+        );
+        _tasks[task.id] = convertingTask;
+        _notifyTaskChanged(convertingTask);
+        final success =
+            _customAudioExtractor
+                ? await _audioExtractor!(inputPath, outputPath)
+                : await extractAudioFromMuxed(
+                  inputPath,
+                  outputPath,
+                  youtubeToken: token,
+                );
+        if (token.isCancelled || !(_tasks[task.id]?.status.isActive ?? false)) {
+          return;
+        }
+        if (success) {
+          await _finishTaskSuccess(convertingTask);
+        } else {
+          _failTask(convertingTask, 'Audio extraction failed');
+        }
+        if (_tasks[task.id]?.status == DownloadStatus.completed &&
+            inputPath != outputPath) {
+          try {
+            final file = File(inputPath);
+            if (await file.exists()) await file.delete();
+          } on FileSystemException {
+            // A cleanup failure must not downgrade already registered media.
+          }
+        }
+      } catch (e) {
+        if (!token.isCancelled && (_tasks[task.id]?.status.isActive ?? false)) {
+          _failTask(task, e.toString().replaceFirst('Exception: ', ''));
+        }
+      } finally {
+        if (_tasks[task.id]?.status == DownloadStatus.cancelled) {
+          for (final path in [inputPath, outputPath]) {
+            try {
+              final file = File(path);
+              if (await file.exists()) await file.delete();
+            } on FileSystemException {
+              // Cancellation cleanup is limited to this task's owned files.
+            }
+          }
+        }
+      }
+    })().whenComplete(() {
+      if (identical(_mergeRuns[task.id], run)) _mergeRuns.remove(task.id);
+      if (identical(_mergeTokens[task.id], token)) _mergeTokens.remove(task.id);
+    });
+    _mergeRuns[task.id] = run;
+    return run;
   }
 
   Future<void> _mergeDownloadedTracks(

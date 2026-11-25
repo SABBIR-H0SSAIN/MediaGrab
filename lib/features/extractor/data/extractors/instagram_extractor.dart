@@ -25,7 +25,7 @@ class InstagramExtractor extends BaseExtractor {
     return detectPlatform(url) == PlatformType.instagram;
   }
 
-  /// Extracts Instagram shortcode (e.g. "Cxyz123") from URL.
+  /// Extracts Instagram shortcode or story ID (e.g. "Cxyz123") from URL.
   String? extractShortcode(String url) {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return null;
@@ -37,6 +37,18 @@ class InstagramExtractor extends BaseExtractor {
 
     if (match != null) return match.group(1);
 
+    final shareMatch = RegExp(
+      r'/share/(?:reel|reels|p)/([a-zA-Z0-9_-]+)',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (shareMatch != null) return shareMatch.group(1);
+
+    final storyMatch = RegExp(
+      r'/stories/[^/?#]+/([0-9]+)',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (storyMatch != null) return storyMatch.group(1);
+
     // Check if directly a shortcode (e.g. 9-15 alphanumeric characters)
     if (RegExp(r'^[a-zA-Z0-9_-]{9,15}$').hasMatch(trimmed)) {
       return trimmed;
@@ -44,6 +56,12 @@ class InstagramExtractor extends BaseExtractor {
 
     return null;
   }
+
+  bool _isStoryUrl(String url) =>
+      RegExp(r'/stories/', caseSensitive: false).hasMatch(url);
+
+  bool _isShareUrl(String url) =>
+      RegExp(r'/share/(?:reel|reels|p)/', caseSensitive: false).hasMatch(url);
 
   @override
   Future<MediaInfo> extractInfo(String url) async {
@@ -211,12 +229,19 @@ class InstagramExtractor extends BaseExtractor {
     parse(source);
     // Embed pages often expose only one rendition. The public page can include
     // video_versions and video_dash_manifest with higher-resolution tracks.
-    try {
-      parse(await _fetchDirectPage(shortcode));
-    } catch (_) {}
+    if (!_isStoryUrl(url) && !_isShareUrl(url)) {
+      try {
+        parse(await _fetchDirectPage(shortcode));
+      } catch (_) {}
+    }
     await parser.loadManifests(_dio);
     final streams = parser.finish();
     if (!streams.any((stream) => !stream.isAudioOnly)) {
+      if (_isStoryUrl(url)) {
+        throw StateError(
+          'Instagram Stories typically require login or are no longer public.',
+        );
+      }
       throw StateError(
         'No playable video stream found for Instagram URL: $url',
       );
@@ -267,6 +292,35 @@ class InstagramExtractor extends BaseExtractor {
       return _cachedHtml!;
     }
 
+    if (_isStoryUrl(url) || _isShareUrl(url)) {
+      final normalizedUrl = url.contains('://') ? url : 'https://$url';
+      final response = await _getHtmlResponse(normalizedUrl);
+      final resolvedUrl = response.realUri.toString();
+      if (_isShareUrl(url) && resolvedUrl != normalizedUrl) {
+        final canonicalMatch = RegExp(
+          r'(?:/p/|/reel/|/reels/|/tv/)([a-zA-Z0-9_-]+)',
+          caseSensitive: false,
+        ).firstMatch(resolvedUrl);
+        if (canonicalMatch != null) {
+          final canonicalCode = canonicalMatch.group(1)!;
+          try {
+            final embedHtml = await _getHtml(
+              'https://www.instagram.com/p/$canonicalCode/embed/captioned/',
+            );
+            _cachedUrl = url;
+            _cachedHtml = embedHtml;
+            return embedHtml;
+          } catch (_) {
+            // Fall back to the resolved share page response below.
+          }
+        }
+      }
+      final html = response.data ?? '';
+      _cachedUrl = url;
+      _cachedHtml = html;
+      return html;
+    }
+
     final embedUrl = 'https://www.instagram.com/p/$shortcode/embed/captioned/';
     try {
       final html = await _getHtml(embedUrl);
@@ -287,8 +341,8 @@ class InstagramExtractor extends BaseExtractor {
     return _getHtml(directUrl);
   }
 
-  Future<String> _getHtml(String url) async {
-    final response = await _dio.get<String>(
+  Future<Response<String>> _getHtmlResponse(String url) {
+    return _dio.get<String>(
       url,
       options: Options(
         headers: {
@@ -304,7 +358,10 @@ class InstagramExtractor extends BaseExtractor {
         responseType: ResponseType.plain,
       ),
     );
+  }
 
+  Future<String> _getHtml(String url) async {
+    final response = await _getHtmlResponse(url);
     return response.data ?? '';
   }
 

@@ -2,12 +2,14 @@ import '../../../player/presentation/utils/playback_navigation.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/utils/file_utils.dart';
 import '../../../../core/utils/media_error_message.dart';
 import '../../domain/entities/download_task.dart';
+import '../../domain/enums/download_status.dart';
 import '../providers/download_manager_provider.dart';
 import '../widgets/download_tile.dart';
 import '../widgets/empty_downloads_view.dart';
@@ -92,14 +94,34 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     return sorted;
   }
 
-  Future<void> _handleTaskAction(Future<bool> Function() action) async {
+  Future<void> _handleTaskAction(Future<Object?> Function() action) async {
     try {
       await action();
+    } on CellularDownloadBlockedException catch (error) {
+      if (mounted) {
+        final router = GoRouter.maybeOf(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.message),
+            behavior: SnackBarBehavior.floating,
+            action:
+                router == null
+                    ? null
+                    : SnackBarAction(
+                      label: 'Settings',
+                      onPressed: () => router.go('/settings'),
+                    ),
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(mediaErrorMessage(error))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(mediaErrorMessage(error)),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     }
   }
@@ -153,6 +175,21 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     WidgetRef ref,
     DownloadTask task,
   ) async {
+    if (task.status != DownloadStatus.completed) {
+      await ref
+          .read(downloadManagerProvider.notifier)
+          .removeTask(task.id, deleteFile: false);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Removed "${task.mediaInfo.title}"'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -215,7 +252,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
         return AlertDialog(
           title: const Text('Clear Completed Downloads'),
           content: const Text(
-            'Are you sure you want to remove all completed downloads from history?',
+            'Remove all completed downloads from this list? Your downloaded files will stay in your Library and on device.',
           ),
           actionsAlignment: MainAxisAlignment.end,
           actions: [
@@ -281,7 +318,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
           if (hasPaused)
             TextButton.icon(
               onPressed:
-                  () => ref.read(downloadManagerProvider.notifier).resumeAll(),
+                  () => _handleTaskAction(
+                    () => ref.read(downloadManagerProvider.notifier).resumeAll(),
+                  ),
               icon: const Icon(Icons.play_circle_outline_rounded, size: 16),
               label: const Text('Resume All'),
             ),
@@ -362,7 +401,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
               ref.read(downloadManagerProvider.notifier).pauseAll();
               break;
             case 'resume_all':
-              ref.read(downloadManagerProvider.notifier).resumeAll();
+              _handleTaskAction(
+                () => ref.read(downloadManagerProvider.notifier).resumeAll(),
+              );
               break;
             case 'clear_completed':
               _handleClearAll(context, ref);

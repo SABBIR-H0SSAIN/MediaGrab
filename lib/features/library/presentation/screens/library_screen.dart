@@ -360,6 +360,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   ) {
     return CompletedMediaTile(
       title: item.title,
+      thumbnailPath: item.thumbnailPath,
       thumbnailUrl: item.thumbnailUrl,
       isAudio: item.fileType == FileType.audio,
       platform: item.platform.displayName,

@@ -162,4 +162,32 @@ void main() {
       expect(result.length, lessThanOrEqualTo(200));
     });
   });
+
+  group('resolveAudioOutputExtension', () {
+    test('honors preferredAudioFormat MP3, M4A, and OPUS', () {
+      expect(
+        resolveAudioOutputExtension('m4a', preferredAudioFormat: 'MP3'),
+        'mp3',
+      );
+      expect(
+        resolveAudioOutputExtension('mp4', preferredAudioFormat: 'M4A'),
+        'm4a',
+      );
+      expect(
+        resolveAudioOutputExtension('mp4', preferredAudioFormat: 'OPUS'),
+        'opus',
+      );
+      expect(
+        resolveAudioOutputExtension('webm', preferredAudioFormat: 'mp3'),
+        'mp3',
+      );
+    });
+
+    test('falls back to cleaned source container when preference is unset', () {
+      expect(resolveAudioOutputExtension('mp4'), 'm4a');
+      expect(resolveAudioOutputExtension('webm'), 'webm');
+      expect(resolveAudioOutputExtension('.M4A'), 'm4a');
+      expect(resolveAudioOutputExtension(''), 'm4a');
+    });
+  });
 }

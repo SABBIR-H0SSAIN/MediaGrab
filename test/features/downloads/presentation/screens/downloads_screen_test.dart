@@ -11,6 +11,7 @@ import 'package:mediagrab/features/downloads/presentation/widgets/download_tile.
 import 'package:mediagrab/features/downloads/presentation/widgets/empty_downloads_view.dart';
 import 'package:mediagrab/features/extractor/domain/entities/media_info.dart';
 import 'package:mediagrab/features/extractor/domain/entities/stream_info.dart';
+import 'package:mediagrab/features/settings/presentation/providers/settings_provider.dart';
 
 void main() {
   group('DownloadsScreen', () {
@@ -527,6 +528,91 @@ void main() {
 
         expect(
           find.byKey(const ValueKey('tab_completed_downloads')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Resume All catches CellularDownloadBlockedException and displays SnackBar',
+      (tester) async {
+        final pausedTask = DownloadTask(
+          id: 'task-cell-1',
+          mediaInfo: testMediaInfo,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.paused,
+          progress: 0.4,
+          createdAt: DateTime.now(),
+        );
+        engine.updateTaskDirectly(pausedTask);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              downloadEngineProvider.overrideWithValue(engine),
+              downloadManagerProvider.overrideWith((ref) {
+                return DownloadManagerNotifier(
+                  engine,
+                  [pausedTask],
+                  const SettingsState(downloadOverCellular: false),
+                  null,
+                  () async => true,
+                );
+              }),
+            ],
+            child: const MaterialApp(home: DownloadsScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Resume All').first);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(
+          find.textContaining('Cellular downloading is disabled'),
+          findsOneWidget,
+        );
+        expect(engine.getTask('task-cell-1')?.status, DownloadStatus.paused);
+      },
+    );
+
+    testWidgets(
+      'removing a failed task from Active tab removes it directly without Delete Download dialog',
+      (tester) async {
+        final failedTask = DownloadTask(
+          id: 'task-failed-remove',
+          mediaInfo: testMediaInfo,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.failed,
+          errorMessage: 'Network lost',
+          createdAt: DateTime.now(),
+        );
+        engine.updateTaskDirectly(failedTask);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              downloadEngineProvider.overrideWithValue(engine),
+              downloadManagerProvider.overrideWith((ref) {
+                final notifier = DownloadManagerNotifier(engine);
+                notifier.setTasks([failedTask]);
+                return notifier;
+              }),
+            ],
+            child: const MaterialApp(home: DownloadsScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Remove'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Delete Download'), findsNothing);
+        expect(engine.getTask('task-failed-remove'), isNull);
+        expect(
+          find.textContaining('Removed "Advanced Flutter Architecture"'),
           findsOneWidget,
         );
       },

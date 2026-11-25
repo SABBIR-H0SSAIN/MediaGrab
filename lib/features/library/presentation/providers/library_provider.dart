@@ -416,10 +416,15 @@ final libraryProvider =
         completedTasks,
       ) {
         final remainingIds = completedTasks.map((task) => task.id).toSet();
+        final reg = notifier.registry;
         final removedIds =
             (previous ?? const <DownloadTask>[])
                 .map((task) => task.id)
-                .where((id) => !remainingIds.contains(id))
+                .where(
+                  (id) =>
+                      !remainingIds.contains(id) &&
+                      !(reg?.contains(id) ?? false),
+                )
                 .toSet();
         if (removedIds.isNotEmpty) {
           notifier.removeItemsFromView(removedIds);
