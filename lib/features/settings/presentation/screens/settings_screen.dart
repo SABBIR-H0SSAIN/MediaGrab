@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/permission_utils.dart';
 import '../../../../shared/widgets/brand_artwork.dart';
 import '../providers/settings_provider.dart';
@@ -32,23 +33,27 @@ class SettingsScreen extends ConsumerWidget {
         return AlertDialog(
           title: const Text('Default Video Quality'),
           contentPadding: const EdgeInsets.symmetric(vertical: 16),
-          content: RadioGroup<String>(
-            groupValue: current,
-            onChanged: (val) {
-              if (val != null) {
-                ref.read(settingsProvider.notifier).setDefaultVideoQuality(val);
-                Navigator.of(dialogContext).pop();
-              }
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children:
-                  qualities.map((quality) {
-                    return RadioListTile<String>(
-                      title: Text(quality),
-                      value: quality,
-                    );
-                  }).toList(),
+          content: SingleChildScrollView(
+            child: RadioGroup<String>(
+              groupValue: current,
+              onChanged: (val) {
+                if (val != null) {
+                  ref
+                      .read(settingsProvider.notifier)
+                      .setDefaultVideoQuality(val);
+                  Navigator.of(dialogContext).pop();
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children:
+                    qualities.map((quality) {
+                      return RadioListTile<String>(
+                        title: Text(quality),
+                        value: quality,
+                      );
+                    }).toList(),
+              ),
             ),
           ),
           actions: [
@@ -75,23 +80,27 @@ class SettingsScreen extends ConsumerWidget {
         return AlertDialog(
           title: const Text('Default Audio Format'),
           contentPadding: const EdgeInsets.symmetric(vertical: 16),
-          content: RadioGroup<String>(
-            groupValue: current,
-            onChanged: (val) {
-              if (val != null) {
-                ref.read(settingsProvider.notifier).setDefaultAudioFormat(val);
-                Navigator.of(dialogContext).pop();
-              }
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children:
-                  formats.map((format) {
-                    return RadioListTile<String>(
-                      title: Text(format),
-                      value: format,
-                    );
-                  }).toList(),
+          content: SingleChildScrollView(
+            child: RadioGroup<String>(
+              groupValue: current,
+              onChanged: (val) {
+                if (val != null) {
+                  ref
+                      .read(settingsProvider.notifier)
+                      .setDefaultAudioFormat(val);
+                  Navigator.of(dialogContext).pop();
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children:
+                    formats.map((format) {
+                      return RadioListTile<String>(
+                        title: Text(format),
+                        value: format,
+                      );
+                    }).toList(),
+              ),
             ),
           ),
           actions: [
@@ -163,13 +172,24 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _openGitHub() async {
+  Future<void> _openGitHub(BuildContext context) async {
     final uri = Uri.parse(githubRepoUrl);
+    var opened = false;
     try {
       if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       }
-    } catch (_) {}
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open GitHub link'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _openLicenses(BuildContext context, String appVersion) {
@@ -235,6 +255,14 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 trailing: Icon(Icons.chevron_right_rounded, color: iconColor),
                 onTap: () => showThemeSelectorDialog(context),
+              ),
+              _ColorThemePickerTile(
+                selectedPalette: settings.themePalette,
+                dynamicColorsEnabled: settings.dynamicColors,
+                onSelect:
+                    (palette) => ref
+                        .read(settingsProvider.notifier)
+                        .setThemePalette(palette),
               ),
               SwitchListTile(
                 secondary: Icon(Icons.nightlight_outlined, color: iconColor),
@@ -452,7 +480,7 @@ class SettingsScreen extends ConsumerWidget {
                   size: 20,
                   color: iconColor,
                 ),
-                onTap: _openGitHub,
+                onTap: () => _openGitHub(context),
               ),
               ListTile(
                 leading: Icon(Icons.description_outlined, color: iconColor),
@@ -471,6 +499,183 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ColorThemePickerTile extends StatefulWidget {
+  const _ColorThemePickerTile({
+    required this.selectedPalette,
+    required this.dynamicColorsEnabled,
+    required this.onSelect,
+  });
+
+  final AppThemePalette selectedPalette;
+  final bool dynamicColorsEnabled;
+  final ValueChanged<AppThemePalette> onSelect;
+
+  @override
+  State<_ColorThemePickerTile> createState() => _ColorThemePickerTileState();
+}
+
+class _ColorThemePickerTileState extends State<_ColorThemePickerTile> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final activeLabel =
+        widget.dynamicColorsEnabled
+            ? 'Dynamic (Wallpaper)'
+            : widget.selectedPalette.label;
+    final activeDotColor =
+        widget.dynamicColorsEnabled
+            ? scheme.primary
+            : widget.selectedPalette.seedColor;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          key: const ValueKey('color_theme_toggle'),
+          leading: Icon(Icons.color_lens_outlined, color: scheme.onSurfaceVariant),
+          title: const Text(
+            'Color Theme',
+            style: TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+          ),
+          subtitle: Text(
+            activeLabel,
+            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: activeDotColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: scheme.outlineVariant.withValues(alpha: 0.8),
+                    width: 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              AnimatedRotation(
+                turns: _expanded ? 0.5 : 0.0,
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                child: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          onTap: () => setState(() => _expanded = !_expanded),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child:
+              _expanded
+                  ? Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children:
+                          AppThemePalette.values.map((palette) {
+                            final isSelected =
+                                !widget.dynamicColorsEnabled &&
+                                widget.selectedPalette == palette;
+                            final checkColor =
+                                ThemeData.estimateBrightnessForColor(
+                                          palette.seedColor,
+                                        ) ==
+                                        Brightness.dark
+                                    ? Colors.white
+                                    : Colors.black;
+                            return Tooltip(
+                              message: palette.label,
+                              child: Semantics(
+                                label: palette.label,
+                                selected: isSelected,
+                                button: true,
+                                child: InkWell(
+                                  key: ValueKey('theme_palette_${palette.name}'),
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => widget.onSelect(palette),
+                                  child: SizedBox(
+                                    width: 48,
+                                    height: 48,
+                                    child: Center(
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        width: isSelected ? 40 : 34,
+                                        height: isSelected ? 40 : 34,
+                                        padding: EdgeInsets.all(
+                                          isSelected ? 3 : 0,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border:
+                                              isSelected
+                                                  ? Border.all(
+                                                    color: scheme.onSurface,
+                                                    width: 2,
+                                                  )
+                                                  : Border.all(
+                                                    color: scheme.outlineVariant
+                                                        .withValues(alpha: 0.6),
+                                                    width: 1,
+                                                  ),
+                                        ),
+                                        child: AnimatedContainer(
+                                          duration: const Duration(
+                                            milliseconds: 200,
+                                          ),
+                                          curve: Curves.easeOutCubic,
+                                          decoration: BoxDecoration(
+                                            color: palette.seedColor,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: AnimatedSwitcher(
+                                            duration: const Duration(
+                                              milliseconds: 180,
+                                            ),
+                                            child:
+                                                isSelected
+                                                    ? Icon(
+                                                      Icons.check_rounded,
+                                                      key: ValueKey(
+                                                        'check_${palette.name}',
+                                                      ),
+                                                      size: 18,
+                                                      color: checkColor,
+                                                    )
+                                                    : const SizedBox.shrink(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                    ),
+                  )
+                  : const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 }

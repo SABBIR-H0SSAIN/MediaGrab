@@ -1,9 +1,11 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediagrab/core/constants/app_constants.dart';
+import 'package:mediagrab/core/theme/app_colors.dart';
 import 'package:mediagrab/features/settings/presentation/providers/settings_provider.dart';
 import 'package:mediagrab/features/settings/presentation/screens/settings_screen.dart';
 import 'package:mediagrab/features/settings/presentation/widgets/settings_section.dart';
@@ -159,13 +161,75 @@ void main() {
     await tester.pumpWidget(buildSettingsScreen(container));
     await tester.pumpAndSettle();
 
-    expect(container.read(settingsProvider).dynamicColors, isTrue);
+    expect(container.read(settingsProvider).dynamicColors, isFalse);
+    expect(find.text('Ocean Blue'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(SwitchListTile, 'Dynamic Colors'));
     await tester.pumpAndSettle();
 
-    expect(container.read(settingsProvider).dynamicColors, isFalse);
+    expect(container.read(settingsProvider).dynamicColors, isTrue);
+    expect(find.text('Dynamic (Wallpaper)'), findsOneWidget);
   });
+
+  testWidgets(
+    'Color Theme swatch picker is collapsed by default, expands to show all 8 palettes, selects palette, and collapses again',
+    (tester) async {
+      setTestViewport(tester);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await container.read(settingsProvider.notifier).setDynamicColors(true);
+
+      await tester.pumpWidget(buildSettingsScreen(container));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('color_theme_toggle')), findsOneWidget);
+      expect(find.text('Color Theme'), findsOneWidget);
+      expect(find.text('Dynamic (Wallpaper)'), findsOneWidget);
+
+      // Collapsed by default: swatches are hidden
+      for (final palette in AppThemePalette.values) {
+        expect(
+          find.byKey(ValueKey('theme_palette_${palette.name}')),
+          findsNothing,
+        );
+      }
+
+      // Tap Color Theme header to expand
+      await tester.tap(find.byKey(const ValueKey('color_theme_toggle')));
+      await tester.pumpAndSettle();
+
+      for (final palette in AppThemePalette.values) {
+        final swatch = find.byKey(ValueKey('theme_palette_${palette.name}'));
+        expect(swatch, findsOneWidget);
+        final size = tester.getSize(swatch);
+        expect(size.width, greaterThanOrEqualTo(48));
+        expect(size.height, greaterThanOrEqualTo(48));
+      }
+
+      await tester.tap(find.byKey(const ValueKey('theme_palette_teal')));
+      await tester.pumpAndSettle();
+
+      expect(
+        container.read(settingsProvider).themePalette,
+        AppThemePalette.teal,
+      );
+      expect(container.read(settingsProvider).dynamicColors, isFalse);
+      expect(find.text('Emerald Teal'), findsOneWidget);
+      expect(find.byKey(const ValueKey('check_teal')), findsOneWidget);
+
+      // Tap Color Theme header again to collapse
+      await tester.tap(find.byKey(const ValueKey('color_theme_toggle')));
+      await tester.pumpAndSettle();
+
+      for (final palette in AppThemePalette.values) {
+        expect(
+          find.byKey(ValueKey('theme_palette_${palette.name}')),
+          findsNothing,
+        );
+      }
+    },
+  );
 
   testWidgets('Video Quality dialog opens and updates selected quality', (
     tester,
@@ -395,4 +459,57 @@ void main() {
     expect(find.byType(LicensePage), findsOneWidget);
     expect(find.text(AppConstants.appName), findsWidgets);
   });
+
+  testWidgets(
+    'enabling AMOLED in System mode displays System (AMOLED) theme subtitle',
+    (tester) async {
+      setTestViewport(tester);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(buildSettingsScreen(container));
+      await tester.pumpAndSettle();
+
+      expect(find.text('System'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(SwitchListTile, 'AMOLED Dark Mode'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).themeMode, ThemeMode.system);
+      expect(container.read(settingsProvider).amoledDark, isTrue);
+      expect(find.text('System (AMOLED)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'tapping GitHub shows floating SnackBar when external launch fails',
+    (tester) async {
+      setTestViewport(tester);
+      const urlLauncherChannel = MethodChannel(
+        'plugins.flutter.io/url_launcher',
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(urlLauncherChannel, (call) async => false);
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(urlLauncherChannel, null);
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(buildSettingsScreen(container));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('GitHub'));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('Could not open GitHub link'), findsOneWidget);
+    },
+  );
 }

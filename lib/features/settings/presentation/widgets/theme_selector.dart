@@ -17,43 +17,51 @@ class ThemeSelector extends ConsumerWidget {
     return AlertDialog(
       title: const Text('Theme Mode'),
       contentPadding: const EdgeInsets.symmetric(vertical: 16),
-      content: RadioGroup<String>(
-        groupValue: selectedKey,
-        onChanged: (mode) {
-          if (mode != null) {
-            final notifier = ref.read(settingsProvider.notifier);
-            switch (mode) {
-              case 'system':
-                notifier.setThemeMode(ThemeMode.system);
-                notifier.setAmoledDark(false);
-                break;
-              case 'light':
-                notifier.setThemeMode(ThemeMode.light);
-                notifier.setAmoledDark(false);
-                break;
-              case 'dark':
-                notifier.setThemeMode(ThemeMode.dark);
-                notifier.setAmoledDark(false);
-                break;
-              case 'amoled':
-                notifier.setThemeMode(ThemeMode.dark);
-                notifier.setAmoledDark(true);
-                break;
+      content: SingleChildScrollView(
+        child: RadioGroup<String>(
+          groupValue: selectedKey,
+          onChanged: (mode) {
+            if (mode != null) {
+              final notifier = ref.read(settingsProvider.notifier);
+              switch (mode) {
+                case 'system':
+                  notifier.setThemeMode(ThemeMode.system);
+                  break;
+                case 'light':
+                  notifier.setThemeMode(ThemeMode.light);
+                  notifier.setAmoledDark(false);
+                  break;
+                case 'dark':
+                  notifier.setThemeMode(ThemeMode.dark);
+                  notifier.setAmoledDark(false);
+                  break;
+                case 'amoled':
+                  notifier.setThemeMode(ThemeMode.dark);
+                  notifier.setAmoledDark(true);
+                  break;
+              }
+              Navigator.of(context).pop();
             }
-            Navigator.of(context).pop();
-          }
-        },
-        child: const Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RadioListTile<String>(title: Text('System'), value: 'system'),
-            RadioListTile<String>(title: Text('Light'), value: 'light'),
-            RadioListTile<String>(title: Text('Dark'), value: 'dark'),
-            RadioListTile<String>(
-              title: Text('AMOLED Pure Black'),
-              value: 'amoled',
-            ),
-          ],
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioListTile<String>(
+                title: const Text('System'),
+                subtitle:
+                    settings.amoledDark
+                        ? const Text('Uses AMOLED Pure Black in dark mode')
+                        : null,
+                value: 'system',
+              ),
+              const RadioListTile<String>(title: Text('Light'), value: 'light'),
+              const RadioListTile<String>(title: Text('Dark'), value: 'dark'),
+              const RadioListTile<String>(
+                title: Text('AMOLED Pure Black'),
+                value: 'amoled',
+              ),
+            ],
+          ),
         ),
       ),
       actions: [

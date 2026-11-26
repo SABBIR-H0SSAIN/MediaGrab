@@ -2,6 +2,7 @@ import 'features/player/presentation/widgets/mini_player.dart';
 import 'dart:async';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'features/settings/presentation/providers/settings_provider.dart';
@@ -30,17 +31,25 @@ class MediaGrabApp extends ConsumerWidget {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.getTheme(
             Brightness.light,
+            seedColor: settings.themePalette.seedColor,
             dynamicScheme: lightScheme,
           ),
           darkTheme: AppTheme.getTheme(
             Brightness.dark,
             amoled: settings.amoledDark,
+            seedColor: settings.themePalette.seedColor,
             dynamicScheme: darkScheme,
           ),
           themeMode: settings.themeMode,
           routerConfig: router,
-          builder:
-              (context, child) => AppStartup(
+          builder: (context, child) {
+            final theme = Theme.of(context);
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: AppTheme.systemOverlayStyleFor(
+                theme.brightness,
+                navigationBarColor: theme.colorScheme.surface,
+              ),
+              child: AppStartup(
                 onReady: onReady,
                 onBackground: () {
                   // Flush only initialized subsystems. Backgrounding must not
@@ -61,6 +70,8 @@ class MediaGrabApp extends ConsumerWidget {
                   child: PlaybackHost(child: child ?? const SizedBox.shrink()),
                 ),
               ),
+            );
+          },
         );
       },
     );

@@ -1,9 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'hero_wave_palette.dart';
 
 class AppTheme {
   AppTheme._();
+
+  static SystemUiOverlayStyle systemOverlayStyleFor(
+    Brightness brightness, {
+    Color? navigationBarColor,
+  }) {
+    final isDark = brightness == Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemStatusBarContrastEnforced: false,
+      systemNavigationBarColor: navigationBarColor ?? Colors.transparent,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+      systemNavigationBarContrastEnforced: false,
+    );
+  }
 
   static ThemeData light({ColorScheme? dynamicScheme, Color? seedColor}) =>
       _build(
@@ -36,47 +54,55 @@ class AppTheme {
           seedColor: seedColor ?? AppColors.seedColor,
           brightness: brightness,
         );
-    if (dynamicScheme == null && seedColor == null && dark) {
+    if (dynamicScheme == null &&
+        (seedColor == null || seedColor == AppColors.seedColor) &&
+        dark) {
       scheme = scheme.copyWith(
-        primary: const Color(0xFFB99AF5),
-        primaryContainer: const Color(0xFF6134B2),
-        onPrimary: const Color(0xFF211135),
-        onPrimaryContainer: const Color(0xFFF5EEFF),
-        secondaryContainer: const Color(0xFF503084),
-        onSecondaryContainer: const Color(0xFFE9D9FF),
-        onSurface: const Color(0xFFF3F2F7),
-        onSurfaceVariant: const Color(0xFFB9B8C5),
-        outlineVariant: AppColors.darkSurfaceBorder,
+        primary: const Color(0xFF60A5FA),
+        primaryContainer: const Color(0xFF1E3A8A),
+        onPrimary: const Color(0xFF06183A),
+        onPrimaryContainer: const Color(0xFFDBEAFE),
+        secondaryContainer: const Color(0xFF172554),
+        onSecondaryContainer: const Color(0xFFBFDBFE),
       );
     }
     if (dark) {
-      scheme = scheme.copyWith(
-        surface: amoled ? Colors.black : AppColors.darkBackground,
-        surfaceContainerLowest:
-            amoled ? Colors.black : AppColors.darkBackground,
-        surfaceContainerLow:
-            amoled ? const Color(0xFF0C0C14) : AppColors.darkSurface,
-        surfaceContainer: AppColors.darkSurface,
-        surfaceContainerHigh: AppColors.darkSurfaceElevated,
-        surfaceContainerHighest: const Color(0xFF2D2D38),
-      );
+      if (dynamicScheme != null) {
+        if (amoled) {
+          scheme = scheme.copyWith(
+            surface: Colors.black,
+            surfaceContainerLowest: Colors.black,
+          );
+        }
+      } else {
+        scheme = scheme.copyWith(
+          surface: amoled ? Colors.black : AppColors.darkBackground,
+          surfaceContainerLowest:
+              amoled ? Colors.black : AppColors.darkBackground,
+          surfaceContainerLow:
+              amoled ? const Color(0xFF0C0F17) : AppColors.darkSurface,
+          surfaceContainer: AppColors.darkSurface,
+          surfaceContainerHigh: AppColors.darkSurfaceElevated,
+          surfaceContainerHighest: const Color(0xFF243045),
+          outlineVariant: AppColors.darkSurfaceBorder,
+        );
+      }
     }
     return ThemeData(
       useMaterial3: true,
       fontFamily: 'Roboto',
       colorScheme: scheme,
-      extensions: [
-        HeroWavePalette.themed(
-          scheme,
-          referenceColors: dynamicScheme == null && seedColor == null,
-        ),
-      ],
+      extensions: [HeroWavePalette.themed(scheme)],
       scaffoldBackgroundColor: scheme.surface,
       appBarTheme: AppBarTheme(
         elevation: 0,
         scrolledUnderElevation: 0,
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
+        systemOverlayStyle: systemOverlayStyleFor(
+          brightness,
+          navigationBarColor: scheme.surface,
+        ),
         centerTitle: false,
         titleTextStyle: TextStyle(
           fontFamily: 'Roboto',
@@ -161,13 +187,14 @@ class AppTheme {
         fillColor: scheme.surfaceContainerLow,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 20,
-          vertical: 16,
+          horizontal: 14,
+          vertical: 14,
         ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         actionsPadding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mediagrab/core/theme/app_colors.dart';
 import 'package:mediagrab/features/settings/presentation/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,8 +11,9 @@ void main() {
     test('default values', () {
       const state = SettingsState();
       expect(state.themeMode, ThemeMode.system);
+      expect(state.themePalette, AppThemePalette.blue);
       expect(state.amoledDark, false);
-      expect(state.dynamicColors, true);
+      expect(state.dynamicColors, false);
       expect(state.defaultVideoQuality, 'Best');
       expect(state.defaultAudioFormat, 'MP3');
       expect(state.maxConcurrentDownloads, 3);
@@ -40,14 +42,22 @@ void main() {
         ).themeModeLabel,
         'AMOLED Pure Black',
       );
+      expect(
+        const SettingsState(
+          themeMode: ThemeMode.system,
+          amoledDark: true,
+        ).themeModeLabel,
+        'System (AMOLED)',
+      );
     });
 
     test('equality and copyWith work properly', () {
       const state1 = SettingsState();
       final state2 = state1.copyWith(
         themeMode: ThemeMode.dark,
+        themePalette: AppThemePalette.teal,
         amoledDark: true,
-        dynamicColors: false,
+        dynamicColors: true,
         defaultVideoQuality: '720p',
         defaultAudioFormat: 'OPUS',
         maxConcurrentDownloads: 5,
@@ -57,8 +67,9 @@ void main() {
 
       expect(state1 == state2, isFalse);
       expect(state2.themeMode, ThemeMode.dark);
+      expect(state2.themePalette, AppThemePalette.teal);
       expect(state2.amoledDark, true);
-      expect(state2.dynamicColors, false);
+      expect(state2.dynamicColors, true);
       expect(state2.defaultVideoQuality, '720p');
       expect(state2.defaultAudioFormat, 'OPUS');
       expect(state2.maxConcurrentDownloads, 5);
@@ -80,8 +91,9 @@ void main() {
       final notifier = SettingsNotifier(prefs: prefs);
 
       expect(notifier.state.themeMode, ThemeMode.system);
+      expect(notifier.state.themePalette, AppThemePalette.blue);
       expect(notifier.state.amoledDark, false);
-      expect(notifier.state.dynamicColors, true);
+      expect(notifier.state.dynamicColors, false);
       expect(notifier.state.defaultVideoQuality, 'Best');
       expect(notifier.state.defaultAudioFormat, 'MP3');
       expect(notifier.state.maxConcurrentDownloads, 3);
@@ -91,8 +103,9 @@ void main() {
     test('loads saved preferences correctly from SharedPreferences', () async {
       SharedPreferences.setMockInitialValues({
         SettingsNotifier.keyThemeMode: 'dark',
+        SettingsNotifier.keyThemePalette: 'rose',
         SettingsNotifier.keyAmoledDark: true,
-        SettingsNotifier.keyDynamicColors: false,
+        SettingsNotifier.keyDynamicColors: true,
         SettingsNotifier.keyDefaultVideoQuality: '1080p',
         SettingsNotifier.keyDefaultAudioFormat: 'M4A',
         SettingsNotifier.keyMaxConcurrentDownloads: 4,
@@ -104,14 +117,32 @@ void main() {
       final notifier = SettingsNotifier(prefs: prefs);
 
       expect(notifier.state.themeMode, ThemeMode.dark);
+      expect(notifier.state.themePalette, AppThemePalette.rose);
       expect(notifier.state.amoledDark, true);
-      expect(notifier.state.dynamicColors, false);
+      expect(notifier.state.dynamicColors, true);
       expect(notifier.state.defaultVideoQuality, '1080p');
       expect(notifier.state.defaultAudioFormat, 'M4A');
       expect(notifier.state.maxConcurrentDownloads, 4);
       expect(notifier.state.downloadOverCellular, false);
       expect(notifier.state.downloadDirectory, '/custom/storage');
     });
+
+    test(
+      'setThemePalette updates palette, persists it, and disables dynamicColors',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        final notifier = SettingsNotifier(prefs: prefs);
+
+        await notifier.setDynamicColors(true);
+        expect(notifier.state.dynamicColors, true);
+
+        await notifier.setThemePalette(AppThemePalette.teal);
+        expect(notifier.state.themePalette, AppThemePalette.teal);
+        expect(notifier.state.dynamicColors, false);
+        expect(prefs.getString(SettingsNotifier.keyThemePalette), 'teal');
+        expect(prefs.getBool(SettingsNotifier.keyDynamicColors), false);
+      },
+    );
 
     test(
       'setThemeMode updates state and writes to SharedPreferences',
@@ -232,6 +263,7 @@ void main() {
       final notifier = SettingsNotifier(prefs: prefs);
 
       await notifier.setThemeMode(ThemeMode.dark);
+      await notifier.setThemePalette(AppThemePalette.orange);
       await notifier.setAmoledDark(true);
       await notifier.setMaxConcurrentDownloads(1);
       await notifier.setDownloadDirectory('/my/path');
@@ -239,6 +271,7 @@ void main() {
       await notifier.resetToDefaults();
       expect(notifier.state, const SettingsState());
       expect(prefs.containsKey(SettingsNotifier.keyThemeMode), isFalse);
+      expect(prefs.containsKey(SettingsNotifier.keyThemePalette), isFalse);
       expect(prefs.containsKey(SettingsNotifier.keyAmoledDark), isFalse);
       expect(prefs.containsKey(SettingsNotifier.keyDownloadDirectory), isFalse);
     });

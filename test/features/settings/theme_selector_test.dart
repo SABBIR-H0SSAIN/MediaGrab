@@ -108,4 +108,52 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'ThemeSelector selecting System preserves amoledDark preference',
+    (tester) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await container.read(settingsProvider.notifier).setThemeMode(
+        ThemeMode.dark,
+      );
+      await container.read(settingsProvider.notifier).setAmoledDark(true);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder:
+                    (context) => ElevatedButton(
+                      onPressed: () => showThemeSelectorDialog(context),
+                      child: const Text('Open'),
+                    ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Uses AMOLED Pure Black in dark mode'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('System'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).themeMode, ThemeMode.system);
+      expect(container.read(settingsProvider).amoledDark, isTrue);
+      expect(
+        container.read(settingsProvider).themeModeLabel,
+        'System (AMOLED)',
+      );
+    },
+  );
 }

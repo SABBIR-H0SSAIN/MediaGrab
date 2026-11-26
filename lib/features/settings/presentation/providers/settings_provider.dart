@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// State representation for user preferences and app settings.
 class SettingsState extends Equatable {
   final PlaybackPreferences playback;
   final ThemeMode themeMode;
+  final AppThemePalette themePalette;
   final bool amoledDark;
   final bool dynamicColors;
   final String defaultVideoQuality;
@@ -22,8 +24,9 @@ class SettingsState extends Equatable {
   const SettingsState({
     this.playback = const PlaybackPreferences(),
     this.themeMode = ThemeMode.system,
+    this.themePalette = AppThemePalette.blue,
     this.amoledDark = false,
-    this.dynamicColors = true,
+    this.dynamicColors = false,
     this.defaultVideoQuality = 'Best',
     this.defaultAudioFormat = 'MP3',
     this.maxConcurrentDownloads = 3,
@@ -38,7 +41,7 @@ class SettingsState extends Equatable {
     }
     switch (themeMode) {
       case ThemeMode.system:
-        return 'System';
+        return amoledDark ? 'System (AMOLED)' : 'System';
       case ThemeMode.light:
         return 'Light';
       case ThemeMode.dark:
@@ -49,6 +52,7 @@ class SettingsState extends Equatable {
   SettingsState copyWith({
     PlaybackPreferences? playback,
     ThemeMode? themeMode,
+    AppThemePalette? themePalette,
     bool? amoledDark,
     bool? dynamicColors,
     String? defaultVideoQuality,
@@ -60,6 +64,7 @@ class SettingsState extends Equatable {
     return SettingsState(
       playback: playback ?? this.playback,
       themeMode: themeMode ?? this.themeMode,
+      themePalette: themePalette ?? this.themePalette,
       amoledDark: amoledDark ?? this.amoledDark,
       dynamicColors: dynamicColors ?? this.dynamicColors,
       defaultVideoQuality: defaultVideoQuality ?? this.defaultVideoQuality,
@@ -75,6 +80,7 @@ class SettingsState extends Equatable {
   List<Object?> get props => [
     playback,
     themeMode,
+    themePalette,
     amoledDark,
     dynamicColors,
     defaultVideoQuality,
@@ -90,6 +96,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
   static const String keyPlayback = 'settings_playback_v1';
   Future<void> _playbackWrites = Future<void>.value();
   static const String keyThemeMode = 'settings_theme_mode';
+  static const String keyThemePalette = 'settings_theme_palette';
   static const String keyAmoledDark = 'settings_amoled_dark';
   static const String keyDynamicColors = 'settings_dynamic_colors';
   static const String keyDefaultVideoQuality = 'settings_default_video_quality';
@@ -121,8 +128,13 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
       (m) => m.name == themeStr,
       orElse: () => ThemeMode.system,
     );
+    final paletteStr = prefs.getString(keyThemePalette);
+    final themePalette = AppThemePalette.values.firstWhere(
+      (p) => p.name == paletteStr,
+      orElse: () => AppThemePalette.blue,
+    );
     final amoledDark = prefs.getBool(keyAmoledDark) ?? false;
-    final dynamicColors = prefs.getBool(keyDynamicColors) ?? true;
+    final dynamicColors = prefs.getBool(keyDynamicColors) ?? false;
     final defaultVideoQuality =
         prefs.getString(keyDefaultVideoQuality) ?? 'Best';
     final defaultAudioFormat = prefs.getString(keyDefaultAudioFormat) ?? 'MP3';
@@ -143,6 +155,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     state = SettingsState(
       playback: _playbackTouched ? state.playback : playback,
       themeMode: themeMode,
+      themePalette: themePalette,
       amoledDark: amoledDark,
       dynamicColors: dynamicColors,
       defaultVideoQuality: defaultVideoQuality,
@@ -174,6 +187,13 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     state = state.copyWith(themeMode: mode);
     final prefs = await _getPrefs();
     await prefs?.setString(keyThemeMode, mode.name);
+  }
+
+  Future<void> setThemePalette(AppThemePalette palette) async {
+    state = state.copyWith(themePalette: palette, dynamicColors: false);
+    final prefs = await _getPrefs();
+    await prefs?.setString(keyThemePalette, palette.name);
+    await prefs?.setBool(keyDynamicColors, false);
   }
 
   Future<void> setAmoledDark(bool value) async {
@@ -236,6 +256,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     await _playbackWrites;
     await prefs?.remove(keyPlayback);
     await prefs?.remove(keyThemeMode);
+    await prefs?.remove(keyThemePalette);
     await prefs?.remove(keyAmoledDark);
     await prefs?.remove(keyDynamicColors);
     await prefs?.remove(keyDefaultVideoQuality);
