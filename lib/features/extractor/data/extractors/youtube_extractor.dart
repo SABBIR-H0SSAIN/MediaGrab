@@ -6,6 +6,7 @@ import '../../domain/entities/media_info.dart';
 import '../../domain/entities/playlist_info.dart';
 import '../../domain/entities/stream_info.dart' as entity;
 import 'base_extractor.dart';
+import 'youtube_recovery.dart';
 import 'youtube_stream_selection.dart';
 
 class _CachedManifest {
@@ -19,10 +20,12 @@ class _CachedManifest {
 /// with resilient fallback using oEmbed and multi-client stream manifests.
 class YoutubeExtractor extends BaseExtractor {
   static final Map<String, _CachedManifest> _manifestCache = {};
+  static final Map<String, Future<StreamManifest>> _inFlightManifests = {};
 
   /// Clears the in-memory manifest cache. Useful for test isolation.
   static void clearCache() {
     _manifestCache.clear();
+    _inFlightManifests.clear();
   }
 
   /// Instance method helper to clear the manifest cache.
@@ -115,7 +118,9 @@ class YoutubeExtractor extends BaseExtractor {
 
     if (videoIdStr != null) {
       try {
-        final video = await _yt.videos.get(videoIdStr);
+        final video = await _yt.videos
+            .get(videoIdStr)
+            .timeout(const Duration(seconds: 10));
         return _mapVideoToMediaInfo(video);
       } on VideoUnavailableException {
         return await _fetchOEmbedFallback(videoIdStr);
@@ -156,7 +161,9 @@ class YoutubeExtractor extends BaseExtractor {
   Future<MediaInfo> _fetchOEmbedFallback(String videoId) async {
     final oembedUrl =
         'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json';
-    final response = await _dio.get(oembedUrl);
+    final response = await _dio
+        .get(oembedUrl)
+        .timeout(const Duration(seconds: 8));
     if (response.statusCode == 200) {
       final data =
           response.data is Map<String, dynamic>
@@ -213,46 +220,89 @@ class YoutubeExtractor extends BaseExtractor {
       }
     }
 
-    StreamManifest manifest;
+    // Deduplicate concurrent manifest fetches for the same video ID
+    final inFlight = _inFlightManifests[videoIdStr];
+    final Future<StreamManifest> manifestFuture;
+    if (inFlight != null) {
+      manifestFuture = inFlight;
+    } else {
+      manifestFuture = _fetchManifestWithFallback(videoIdStr);
+      _inFlightManifests[videoIdStr] = manifestFuture;
+    }
+
+    final StreamManifest manifest;
     try {
-      manifest = await _yt.videos.streamsClient.getManifest(videoIdStr);
-    } catch (_) {
-      try {
-        manifest = await _yt.videos.streamsClient.getManifest(
-          videoIdStr,
-          ytClients: [
-            YoutubeApiClient.androidSdkless,
-            YoutubeApiClient.android,
-            YoutubeApiClient.ios,
-            YoutubeApiClient.tv,
-          ],
-          requireWatchPage: false,
-        );
-      } catch (_) {
-        try {
-          manifest = await _yt.videos.streamsClient.getManifest(
-            videoIdStr,
-            ytClients: [
-              YoutubeApiClient.androidSdkless,
-              YoutubeApiClient.android,
-              YoutubeApiClient.ios,
-              YoutubeApiClient.tv,
-            ],
-          );
-        } catch (_) {
-          manifest = await _yt.videos.streamsClient.getManifest(videoIdStr);
+      manifest = await manifestFuture;
+      if (identical(_inFlightManifests[videoIdStr], manifestFuture)) {
+        // Cache successfully fetched manifest
+        // Keep memory bounded when processing long playlists.
+        if (_manifestCache.length >= 100) {
+          _manifestCache.remove(_manifestCache.keys.first);
         }
+        _manifestCache[videoIdStr] = _CachedManifest(manifest, DateTime.now());
+      }
+    } finally {
+      if (identical(_inFlightManifests[videoIdStr], manifestFuture)) {
+        _inFlightManifests.remove(videoIdStr);
       }
     }
 
-    // Cache successfully fetched manifest
-    // Keep memory bounded when processing long playlists.
-    if (_manifestCache.length >= 100) {
-      _manifestCache.remove(_manifestCache.keys.first);
-    }
-    _manifestCache[videoIdStr] = _CachedManifest(manifest, DateTime.now());
-
     return _parseManifest(manifest);
+  }
+
+  Future<StreamManifest> _fetchManifestWithFallback(String videoIdStr) async {
+    Object? lastError;
+    StackTrace? lastStackTrace;
+    StreamManifest? lastEmptyManifest;
+
+    // 1. Fast default attempt without redundant watch-page HTML fetch.
+    try {
+      final manifest = await _yt.videos.streamsClient
+          .getManifest(videoIdStr, requireWatchPage: false)
+          .timeout(const Duration(seconds: 10));
+      if (manifest.streams.isNotEmpty) {
+        return manifest;
+      }
+      lastEmptyManifest = manifest;
+    } catch (e, st) {
+      lastError = e;
+      lastStackTrace = st;
+    }
+
+    // 2. Single-client fallbacks: stop immediately on the first non-empty manifest.
+    final fallbacks = <(YoutubeApiClient, bool, Duration)>[
+      (YoutubeRecovery.visionOs, false, const Duration(seconds: 10)),
+      (YoutubeApiClient.ios, false, const Duration(seconds: 8)),
+      (YoutubeApiClient.android, false, const Duration(seconds: 8)),
+      (YoutubeApiClient.tv, false, const Duration(seconds: 8)),
+      (YoutubeRecovery.visionOs, true, const Duration(seconds: 10)),
+      (YoutubeApiClient.androidSdkless, true, const Duration(seconds: 10)),
+      (YoutubeApiClient.tv, true, const Duration(seconds: 10)),
+    ];
+
+    for (final (client, requireWatchPage, timeout) in fallbacks) {
+      try {
+        final manifest = await _yt.videos.streamsClient
+            .getManifest(
+              videoIdStr,
+              ytClients: [client],
+              requireWatchPage: requireWatchPage,
+            )
+            .timeout(timeout);
+        if (manifest.streams.isNotEmpty) {
+          return manifest;
+        }
+        lastEmptyManifest = manifest;
+      } catch (e, st) {
+        lastError = e;
+        lastStackTrace = st;
+      }
+    }
+
+    if (lastError != null) {
+      Error.throwWithStackTrace(lastError, lastStackTrace!);
+    }
+    return lastEmptyManifest ?? StreamManifest(const []);
   }
 
   /// Returns a byte stream directly from `youtube_explode_dart` for a video ID and stream entity.
@@ -285,9 +335,45 @@ class YoutubeExtractor extends BaseExtractor {
   }
 
   List<entity.StreamInfo> _parseManifest(StreamManifest manifest) {
-    // 1. Muxed streams (both video + audio)
+    // 1. Audio-only streams: filter to original language tracks BEFORE bitrate
+    //    filtering so a >=100 kbps dubbed track can never displace a lower-bitrate
+    //    original track.
+    final originalAudio = selectOriginalYoutubeAudioTracks(manifest.audioOnly);
+    final highBitrateAudio =
+        originalAudio.where((a) {
+          final kbps = a.bitrate.kiloBitsPerSecond;
+          return kbps >= 100;
+        }).toList();
+    final effectiveAudio =
+        highBitrateAudio.isNotEmpty ? highBitrateAudio : originalAudio;
+
+    // 2. Muxed streams (both video + audio)
+    final hasDubbedDefaultAudio = hasYoutubeDubbedDefaultAudio(manifest);
+    final videoOnlyHeights =
+        manifest.videoOnly.map((v) => v.videoResolution.height).toSet();
+    final hasVideoOnlyWithOriginalAudio =
+        manifest.videoOnly.isNotEmpty && effectiveAudio.isNotEmpty;
+    final hasNonDubbedMuxed = manifest.muxed.any(
+      (m) => !isYoutubeExplicitlyDubbed(m),
+    );
+
+    final filteredMuxed =
+        manifest.muxed.where((m) {
+          if (isYoutubeExplicitlyDubbed(m) &&
+              (hasNonDubbedMuxed || hasVideoOnlyWithOriginalAudio)) {
+            return false;
+          }
+          if (hasDubbedDefaultAudio &&
+              effectiveAudio.isNotEmpty &&
+              !isYoutubeExplicitlyOriginal(m) &&
+              videoOnlyHeights.contains(m.videoResolution.height)) {
+            return false;
+          }
+          return true;
+        }).toList();
+
     final muxedStreams =
-        manifest.muxed.map((m) {
+        filteredMuxed.map((m) {
           final codec =
               m.videoCodec.isNotEmpty && m.audioCodec.isNotEmpty
                   ? '${m.videoCodec} / ${m.audioCodec}'
@@ -307,7 +393,7 @@ class YoutubeExtractor extends BaseExtractor {
           );
         }).toList();
 
-    // 2. Video-only streams (require merging with audio)
+    // 3. Video-only streams (require merging with audio)
     // Filter out 144p and 240p streams that YouTube blocks with 403 on Android client range requests.
     // Also deduplicate: if a progressive muxed stream already provides this resolution (e.g. 360p),
     // prefer the pristine muxed stream which has ratebypass=yes and does not require FFmpeg merging!
@@ -335,25 +421,6 @@ class YoutubeExtractor extends BaseExtractor {
             isVideoOnly: true,
           );
         }).toList();
-
-    // 3. Audio-only streams (prefer >= 100 kbps non-throttled original audio tracks)
-    final highBitrateAudio =
-        manifest.audioOnly.where((a) {
-          final kbps = a.bitrate.kiloBitsPerSecond;
-          return kbps >= 100;
-        }).toList();
-    final audioPool =
-        highBitrateAudio.isNotEmpty
-            ? highBitrateAudio
-            : manifest.audioOnly.toList();
-
-    final validAudio =
-        audioPool.where((a) {
-          final track = a.audioTrack;
-          if (track == null) return true;
-          return track.audioIsDefault;
-        }).toList();
-    final effectiveAudio = validAudio.isNotEmpty ? validAudio : audioPool;
 
     final audioOnlyStreams =
         effectiveAudio.map((a) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
@@ -9,9 +10,17 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 class _FakeStreamClient extends StreamClient {
   int getManifestCallCount = 0;
+  final List<({String? clients, bool requireWatchPage})> calls = [];
   final Future<StreamManifest> Function(dynamic videoId)? getManifestHandler;
+  final Future<StreamManifest> Function(
+    dynamic videoId,
+    List<YoutubeApiClient>? ytClients,
+    bool requireWatchPage,
+  )?
+  detailedHandler;
 
-  _FakeStreamClient({this.getManifestHandler}) : super(YoutubeHttpClient());
+  _FakeStreamClient({this.getManifestHandler, this.detailedHandler})
+    : super(YoutubeHttpClient());
 
   @override
   Future<StreamManifest> getManifest(
@@ -21,6 +30,15 @@ class _FakeStreamClient extends StreamClient {
     bool requireWatchPage = true,
   }) async {
     getManifestCallCount++;
+    calls.add((
+      clients: ytClients
+          ?.map((c) => c.payload['context']['client']['clientName'] as String)
+          .join(','),
+      requireWatchPage: requireWatchPage,
+    ));
+    if (detailedHandler != null) {
+      return detailedHandler!(videoId, ytClients, requireWatchPage);
+    }
     if (getManifestHandler != null) {
       return getManifestHandler!(videoId);
     }
@@ -468,5 +486,271 @@ void main() {
 
       cachedExtractor.close();
     });
+
+    test('deduplicates concurrent getStreams calls for the same video ID', () async {
+      final completer = Completer<StreamManifest>();
+      final fakeStreams = _FakeStreamClient(
+        getManifestHandler: (_) => completer.future,
+      );
+      final fakeYt = _FakeYoutubeExplode(
+        videos: _FakeVideoClient(streamsClient: fakeStreams),
+      );
+      final concurrentExtractor = YoutubeExtractor(youtubeExplode: fakeYt);
+
+      final f1 = concurrentExtractor.getStreams(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      );
+      final f2 = concurrentExtractor.getStreams(
+        'https://youtu.be/dQw4w9WgXcQ',
+      );
+
+      completer.complete(_createTestManifest(videoId: 'dQw4w9WgXcQ'));
+
+      final results = await Future.wait([f1, f2]);
+      expect(fakeStreams.getManifestCallCount, equals(1));
+      expect(results[0].first.url, 'https://example.com/stream.mp4');
+      expect(results[1].first.url, 'https://example.com/stream.mp4');
+
+      concurrentExtractor.close();
+    });
+
+    test('fallback cascade stops on first succeeding client', () async {
+      final fakeStreams = _FakeStreamClient(
+        detailedHandler: (id, ytClients, requireWatchPage) async {
+          // Attempt 1 (default) fails, Attempt 2 (VISIONOS) returns empty,
+          // Attempt 3 (IOS) succeeds and stops the cascade.
+          if (ytClients == null) {
+            throw YoutubeExplodeException('Default failed');
+          }
+          final name = ytClients.first.payload['context']['client']['clientName'];
+          if (name == 'VISIONOS') {
+            return StreamManifest(const []);
+          }
+          if (name == 'IOS') {
+            return _createTestManifest(videoId: id.toString());
+          }
+          throw StateError('Should not reach $name after IOS succeeded');
+        },
+      );
+      final fakeYt = _FakeYoutubeExplode(
+        videos: _FakeVideoClient(streamsClient: fakeStreams),
+      );
+      final fallbackExtractor = YoutubeExtractor(youtubeExplode: fakeYt);
+
+      final streams = await fallbackExtractor.getStreams(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      );
+
+      expect(streams, isNotEmpty);
+      expect(fakeStreams.getManifestCallCount, equals(3));
+      expect(fakeStreams.calls, [
+        (clients: null, requireWatchPage: false),
+        (clients: 'VISIONOS', requireWatchPage: false),
+        (clients: 'IOS', requireWatchPage: false),
+      ]);
+
+      fallbackExtractor.close();
+    });
+  });
+
+  group('YoutubeExtractor - Original-Language Audio & Muxed Filtering', () {
+    AudioOnlyStreamInfo buildAudio({
+      required int tag,
+      required int bitrate,
+      String? xtags,
+      bool? trackDefault,
+      String displayName = 'Track',
+      String trackId = 'en.10',
+    }) {
+      final base = AudioOnlyStreamInfo(
+        VideoId('dQw4w9WgXcQ'),
+        tag,
+        Uri.https('example.com', '/audio', {
+          'itag': '$tag',
+          if (xtags != null) 'xtags': xtags,
+        }),
+        StreamContainer.mp4,
+        const FileSize(2000000),
+        Bitrate(bitrate),
+        'mp4a.40.2',
+        '${bitrate ~/ 1000} kbps',
+        const [],
+        MediaType('audio', 'mp4'),
+        null,
+      );
+      if (trackDefault == null) return base;
+      final data = jsonDecode(jsonEncode(base)) as Map<String, dynamic>;
+      data['audioTrack'] = {
+        'displayName': displayName,
+        'id': trackId,
+        'audioIsDefault': trackDefault,
+      };
+      return AudioOnlyStreamInfo.fromJson(data);
+    }
+
+    MuxedStreamInfo buildMuxed({
+      int tag = 18,
+      int height = 360,
+      int width = 640,
+      String? xtags,
+    }) {
+      return MuxedStreamInfo(
+        VideoId('dQw4w9WgXcQ'),
+        tag,
+        Uri.https('example.com', '/muxed', {
+          'itag': '$tag',
+          if (xtags != null) 'xtags': xtags,
+        }),
+        StreamContainer.mp4,
+        const FileSize(5000000),
+        const Bitrate(800000),
+        'mp4a.40.2',
+        'avc1.42001E',
+        '${height}p',
+        VideoQuality.medium360,
+        VideoResolution(width, height),
+        const Framerate(30),
+        MediaType('video', 'mp4'),
+      );
+    }
+
+    VideoOnlyStreamInfo buildVideoOnly({
+      int tag = 134,
+      int height = 360,
+      int width = 640,
+    }) {
+      return VideoOnlyStreamInfo(
+        VideoId('dQw4w9WgXcQ'),
+        tag,
+        Uri.https('example.com', '/video', {'itag': '$tag'}),
+        StreamContainer.mp4,
+        const FileSize(4000000),
+        const Bitrate(600000),
+        'avc1.4d401e',
+        '${height}p',
+        VideoQuality.medium360,
+        VideoResolution(width, height),
+        const Framerate(30),
+        const [],
+        MediaType('video', 'mp4'),
+      );
+    }
+
+    test(
+      'selects <100 kbps original audio over >=100 kbps auto-dubbed default track',
+      () async {
+        final dubbedDefault128 = buildAudio(
+          tag: 140,
+          bitrate: 128000,
+          xtags: 'acont=dubbed-auto:lang=bn',
+          trackDefault: true,
+          displayName: 'Bengali (auto-dubbed)',
+          trackId: 'bn.3',
+        );
+        final original48 = buildAudio(
+          tag: 139,
+          bitrate: 48000,
+          xtags: 'acont=original:lang=en',
+          trackDefault: false,
+          displayName: 'English original',
+          trackId: 'en.4',
+        );
+
+        final fakeStreams = _FakeStreamClient(
+          getManifestHandler:
+              (_) async => StreamManifest([dubbedDefault128, original48]),
+        );
+        final fakeYt = _FakeYoutubeExplode(
+          videos: _FakeVideoClient(streamsClient: fakeStreams),
+        );
+        final ytExtractor = YoutubeExtractor(youtubeExplode: fakeYt);
+
+        final streams = await ytExtractor.getStreams(
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        );
+        final audioStreams = streams.where((s) => s.isAudioOnly).toList();
+        expect(audioStreams, hasLength(1));
+        expect(audioStreams.first.url, contains('itag=139'));
+        expect(audioStreams.first.url, contains('acont%3Doriginal'));
+
+        ytExtractor.close();
+      },
+    );
+
+    test(
+      'bypasses ambiguous untagged muxed 360p when dubbed default audio is present',
+      () async {
+        final untaggedMuxed360 = buildMuxed(tag: 18, height: 360);
+        final videoOnly360 = buildVideoOnly(tag: 134, height: 360);
+        final dubbedAudio = buildAudio(
+          tag: 140,
+          bitrate: 128000,
+          xtags: 'acont=dubbed-auto:lang=bn',
+          trackDefault: true,
+        );
+        final originalAudio = buildAudio(
+          tag: 140,
+          bitrate: 128000,
+          xtags: 'acont=original:lang=en',
+          trackDefault: false,
+        );
+
+        final fakeStreams = _FakeStreamClient(
+          getManifestHandler:
+              (_) async => StreamManifest([
+                untaggedMuxed360,
+                videoOnly360,
+                dubbedAudio,
+                originalAudio,
+              ]),
+        );
+        final fakeYt = _FakeYoutubeExplode(
+          videos: _FakeVideoClient(streamsClient: fakeStreams),
+        );
+        final ytExtractor = YoutubeExtractor(youtubeExplode: fakeYt);
+
+        final streams = await ytExtractor.getStreams(
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        );
+        final videoStreams = streams.where((s) => !s.isAudioOnly).toList();
+        expect(videoStreams, hasLength(1));
+        expect(videoStreams.first.isVideoOnly, isTrue);
+        expect(videoStreams.first.url, contains('itag=134'));
+
+        final audioStreams = streams.where((s) => s.isAudioOnly).toList();
+        expect(audioStreams, hasLength(1));
+        expect(audioStreams.first.url, contains('acont%3Doriginal'));
+
+        ytExtractor.close();
+      },
+    );
+
+    test(
+      'preserves progressive muxed 360p for normal single-language videos',
+      () async {
+        final muxed360 = buildMuxed(tag: 18, height: 360);
+        final videoOnly360 = buildVideoOnly(tag: 134, height: 360);
+        final normalAudio = buildAudio(tag: 140, bitrate: 128000);
+
+        final fakeStreams = _FakeStreamClient(
+          getManifestHandler:
+              (_) async => StreamManifest([muxed360, videoOnly360, normalAudio]),
+        );
+        final fakeYt = _FakeYoutubeExplode(
+          videos: _FakeVideoClient(streamsClient: fakeStreams),
+        );
+        final ytExtractor = YoutubeExtractor(youtubeExplode: fakeYt);
+
+        final streams = await ytExtractor.getStreams(
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        );
+        final videoStreams = streams.where((s) => !s.isAudioOnly).toList();
+        expect(videoStreams, hasLength(1));
+        expect(videoStreams.first.isVideoOnly, isFalse);
+        expect(videoStreams.first.url, contains('itag=18'));
+
+        ytExtractor.close();
+      },
+    );
   });
 }

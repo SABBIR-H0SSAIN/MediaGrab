@@ -75,6 +75,8 @@ yt.AudioOnlyStreamInfo audio(
   int bitrate = 128000,
   String? tags,
   bool? trackDefault,
+  String displayName = 'Bangla',
+  String trackId = 'bn.10',
 }) {
   final stream = yt.AudioOnlyStreamInfo(
     yt.VideoId('aqz-KE-bpKQ'),
@@ -95,8 +97,8 @@ yt.AudioOnlyStreamInfo audio(
   if (trackDefault == null) return stream;
   final data = jsonDecode(jsonEncode(stream)) as Map<String, dynamic>;
   data['audioTrack'] = {
-    'displayName': 'Bangla',
-    'id': 'bn.10',
+    'displayName': displayName,
+    'id': trackId,
     'audioIsDefault': trackDefault,
   };
   return yt.AudioOnlyStreamInfo.fromJson(data);
@@ -285,6 +287,142 @@ void main() {
         ),
         throwsStateError,
       );
+    });
+  });
+
+  group('original-language YouTube selection helpers', () {
+    test('parseYoutubeXtags parses colon-delimited key-value pairs', () {
+      expect(parseYoutubeXtags(null), isEmpty);
+      expect(parseYoutubeXtags(''), isEmpty);
+      expect(
+        parseYoutubeXtags('acont=original:drc=1:lang=en-US'),
+        {'acont': 'original', 'drc': '1', 'lang': 'en-US'},
+      );
+    });
+
+    test('identifies explicitly dubbed and original tracks from xtags and audioTrack', () {
+      final dubbedAuto = audio(140, tags: 'acont=dubbed-auto:lang=bn', trackDefault: true);
+      final dubbedManual = audio(140, tags: 'acont=dubbed:lang=es');
+      final descriptive = audio(140, tags: 'acont=descriptive:lang=en');
+      final secondary = audio(140, tags: 'acont=secondary:lang=en');
+      final dubbedByName = audio(
+        140,
+        trackDefault: true,
+        displayName: 'Bengali (auto-dubbed)',
+        trackId: 'bn.10',
+      );
+      final dubbedById3 = audio(
+        140,
+        trackDefault: true,
+        displayName: 'Spanish',
+        trackId: 'es.3',
+      );
+      final dubbedById2 = audio(
+        140,
+        trackDefault: false,
+        displayName: 'Audio Description',
+        trackId: 'en.2',
+      );
+
+      for (final s in [
+        dubbedAuto,
+        dubbedManual,
+        descriptive,
+        secondary,
+        dubbedByName,
+        dubbedById3,
+        dubbedById2,
+      ]) {
+        expect(isYoutubeExplicitlyDubbed(s), isTrue);
+        expect(isYoutubeExplicitlyOriginal(s), isFalse);
+      }
+
+      final origByXtags = audio(140, tags: 'acont=original:lang=en', trackDefault: false);
+      final origByName = audio(
+        140,
+        trackDefault: false,
+        displayName: 'English original',
+        trackId: 'en.10',
+      );
+      final origById = audio(
+        140,
+        trackDefault: false,
+        displayName: 'English',
+        trackId: 'en.4',
+      );
+      for (final s in [origByXtags, origByName, origById]) {
+        expect(isYoutubeExplicitlyDubbed(s), isFalse);
+        expect(isYoutubeExplicitlyOriginal(s), isTrue);
+      }
+    });
+
+    test('selectOriginalYoutubeAudioTracks prefers original even when dubbed is default', () {
+      final dubbedDefault = audio(
+        140,
+        bitrate: 128000,
+        tags: 'acont=dubbed-auto:lang=bn',
+        trackDefault: true,
+      );
+      final originalNonDefault = audio(
+        139,
+        bitrate: 48000,
+        tags: 'acont=original:lang=en',
+        trackDefault: false,
+      );
+
+      final selected = selectOriginalYoutubeAudioTracks([
+        dubbedDefault,
+        originalNonDefault,
+      ]);
+      expect(selected, [originalNonDefault]);
+    });
+
+    test('selectOriginalYoutubeAudioTracks falls back to non-dubbed then all dubbed', () {
+      final dubbed = audio(140, tags: 'acont=dubbed-auto:lang=bn', trackDefault: true);
+      final neutralDefault = audio(140, trackDefault: true, displayName: 'English', trackId: 'en.10');
+      final neutralOther = audio(140, trackDefault: false, displayName: 'French', trackId: 'fr.10');
+
+      expect(
+        selectOriginalYoutubeAudioTracks([dubbed, neutralOther, neutralDefault]),
+        [neutralDefault],
+      );
+      expect(
+        selectOriginalYoutubeAudioTracks([dubbed, neutralOther]),
+        [neutralOther],
+      );
+      expect(
+        selectOriginalYoutubeAudioTracks([dubbed]),
+        [dubbed],
+      );
+    });
+
+    test('hasYoutubeDubbedDefaultAudio distinguishes multi-language dubbed from single-language', () {
+      final original = audio(140, tags: 'acont=original:lang=en', trackDefault: false);
+      final dubbed = audio(140, tags: 'acont=dubbed-auto:lang=bn', trackDefault: true);
+      final singleLang = audio(140);
+
+      expect(hasYoutubeDubbedDefaultAudio(yt.StreamManifest([original, dubbed])), isTrue);
+      expect(hasYoutubeDubbedDefaultAudio(yt.StreamManifest([dubbed])), isTrue);
+      expect(hasYoutubeDubbedDefaultAudio(yt.StreamManifest([singleLang])), isFalse);
+      expect(hasYoutubeDubbedDefaultAudio(yt.StreamManifest([original])), isFalse);
+    });
+
+    test('sameYoutubeAudioTrack handles untagged original vs dubbed audioTrack metadata', () {
+      final origNonDefault = audio(
+        140,
+        trackDefault: false,
+        displayName: 'English original',
+        trackId: 'en.4',
+      );
+      final dubbedDefault = audio(
+        140,
+        trackDefault: true,
+        displayName: 'Bengali dubbed',
+        trackId: 'bn.3',
+      );
+
+      expect(sameYoutubeAudioTrack(null, null, origNonDefault), isTrue);
+      expect(sameYoutubeAudioTrack(null, null, dubbedDefault), isFalse);
     });
   });
 }

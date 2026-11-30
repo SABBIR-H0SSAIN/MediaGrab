@@ -71,23 +71,138 @@ yt.StreamInfo selectYoutubeStream(
   );
 }
 
+Map<String, String> parseYoutubeXtags(String? xtags) {
+  if (xtags == null || xtags.isEmpty) return const {};
+  final result = <String, String>{};
+  for (final part in xtags.split(':')) {
+    final idx = part.indexOf('=');
+    if (idx > 0) {
+      result[part.substring(0, idx)] = part.substring(idx + 1);
+    }
+  }
+  return result;
+}
+
+bool isYoutubeExplicitlyDubbed(yt.StreamInfo stream) {
+  final xtags = parseYoutubeXtags(stream.url.queryParameters['xtags']);
+  final acont = xtags['acont']?.toLowerCase();
+  if (acont != null &&
+      (acont.startsWith('dubbed') ||
+          acont == 'descriptive' ||
+          acont == 'secondary')) {
+    return true;
+  }
+  if (stream is yt.AudioOnlyStreamInfo) {
+    final track = stream.audioTrack;
+    if (track != null) {
+      final displayName = track.displayName.toLowerCase();
+      if (displayName.contains('dubbed') ||
+          displayName.contains('descriptive')) {
+        return true;
+      }
+      final id = track.id.trim();
+      if (id.endsWith('.3') || id.endsWith('.2')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool isYoutubeExplicitlyOriginal(yt.StreamInfo stream) {
+  if (isYoutubeExplicitlyDubbed(stream)) return false;
+  final xtags = parseYoutubeXtags(stream.url.queryParameters['xtags']);
+  if (xtags['acont']?.toLowerCase() == 'original') {
+    return true;
+  }
+  if (stream is yt.AudioOnlyStreamInfo) {
+    final track = stream.audioTrack;
+    if (track != null) {
+      if (track.displayName.toLowerCase().contains('original')) {
+        return true;
+      }
+      if (track.id.trim().endsWith('.4')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+List<yt.AudioOnlyStreamInfo> selectOriginalYoutubeAudioTracks(
+  Iterable<yt.AudioOnlyStreamInfo> streams,
+) {
+  final all = streams.toList();
+  if (all.isEmpty) return all;
+
+  // 1. Prefer explicitly original tracks even if audioIsDefault is false
+  //    (YouTube may mark an auto-dubbed track as audioIsDefault == true).
+  final explicitOriginal = all.where(isYoutubeExplicitlyOriginal).toList();
+  if (explicitOriginal.isNotEmpty) return explicitOriginal;
+
+  // 2. Otherwise prefer non-dubbed tracks (default/untagged first if available).
+  final nonDubbed = all.where((s) => !isYoutubeExplicitlyDubbed(s)).toList();
+  if (nonDubbed.isNotEmpty) {
+    final defaultNonDubbed =
+        nonDubbed
+            .where((s) => s.audioTrack == null || s.audioTrack!.audioIsDefault)
+            .toList();
+    return defaultNonDubbed.isNotEmpty ? defaultNonDubbed : nonDubbed;
+  }
+
+  // 3. Last resort when every stream is dubbed.
+  return all;
+}
+
+bool hasYoutubeDubbedDefaultAudio(yt.StreamManifest manifest) {
+  var hasOriginal = false;
+  var hasDubbed = false;
+  var hasDubbedDefault = false;
+  for (final stream in manifest.audioOnly) {
+    if (isYoutubeExplicitlyOriginal(stream)) {
+      hasOriginal = true;
+    }
+    if (isYoutubeExplicitlyDubbed(stream)) {
+      hasDubbed = true;
+      if (stream.audioTrack?.audioIsDefault == true) {
+        hasDubbedDefault = true;
+      }
+    }
+  }
+  return hasDubbedDefault || (hasOriginal && hasDubbed);
+}
+
 bool sameYoutubeAudioTrack(
   String? oldTags,
   String? newTags,
   yt.AudioOnlyStreamInfo stream,
 ) {
+  final old = parseYoutubeXtags(oldTags);
+  final fresh = parseYoutubeXtags(newTags);
+
+  if (isYoutubeExplicitlyDubbed(stream)) {
+    final oldAcont = old['acont'];
+    final freshAcont = fresh['acont'];
+    final oldLang = old['lang'];
+    final freshLang = fresh['lang'];
+    return oldAcont != null &&
+        oldAcont == freshAcont &&
+        oldLang != null &&
+        oldLang == freshLang;
+  }
+
+  if (oldTags == null && newTags == null) {
+    return isYoutubeExplicitlyOriginal(stream) ||
+        stream.audioTrack?.audioIsDefault != false;
+  }
+
   if (oldTags == newTags) {
-    return oldTags != null || stream.audioTrack?.audioIsDefault != false;
+    return true;
   }
   if (newTags == null) return false;
-  Map<String, String> parse(String text) => {
-    for (final part in text.split(':'))
-      if (part.contains('='))
-        part.split('=').first: part.substring(part.indexOf('=') + 1),
-  };
-  final fresh = parse(newTags);
-  if (oldTags == null) return fresh['acont'] == 'original';
-  final old = parse(oldTags);
+  if (oldTags == null) {
+    return fresh['acont'] == 'original' || isYoutubeExplicitlyOriginal(stream);
+  }
   return old['lang'] != null &&
       old['lang'] == fresh['lang'] &&
       old['acont'] == fresh['acont'];
