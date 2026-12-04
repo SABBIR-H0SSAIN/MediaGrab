@@ -68,6 +68,9 @@ class _BatchEditLinkDialogState extends State<BatchEditLinkDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+    contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
     title: const Text('Edit video link'),
     scrollable: true,
     content: SizedBox(
@@ -126,6 +129,7 @@ class _BatchEditLinkDialogState extends State<BatchEditLinkDialog> {
         ),
       ),
     ),
+    actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
     actionsAlignment: MainAxisAlignment.end,
     actions: [
       TextButton(

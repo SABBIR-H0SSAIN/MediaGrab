@@ -17,6 +17,7 @@ import '../../domain/entities/playlist_info.dart';
 import '../../domain/entities/stream_info.dart';
 import '../providers/extractor_provider.dart';
 import '../utils/batch_download_helper.dart';
+import '../utils/video_quality_options.dart';
 import '../widgets/playlist_selector_sheet.dart';
 import '../widgets/quality_selector_sheet.dart';
 import '../widgets/video_preview_card.dart';
@@ -61,6 +62,9 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
       url: widget.url,
       initialIsAudio: initialIsAudio,
       onDownloadWithAudio: (StreamInfo stream, StreamInfo? audioStream) async {
+        final messenger = ScaffoldMessenger.of(context);
+        final router = GoRouter.maybeOf(context);
+        final errorColor = Theme.of(context).colorScheme.error;
         final settings = ref.read(settingsProvider);
         String baseDir = settings.downloadDirectory.trim();
         if (baseDir.isEmpty) {
@@ -100,11 +104,8 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
 
           if (context.mounted) {
             ref.read(downloadsSelectedTabProvider.notifier).state = 0;
-            final router = GoRouter.maybeOf(context);
-            if (router != null) {
-              router.go('/downloads?tab=active');
-            }
-            ScaffoldMessenger.of(context).showSnackBar(
+            router?.go('/downloads?tab=active');
+            messenger.showSnackBar(
               SnackBar(
                 content: MediaFeedbackContent(
                   message: 'Download started · ${stream.qualityLabel}',
@@ -116,20 +117,14 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
           }
         } on CellularDownloadBlockedException catch (e) {
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
+            messenger.showSnackBar(
               SnackBar(
                 content: Text(e.message),
                 behavior: SnackBarBehavior.floating,
                 action: SnackBarAction(
                   label: 'Settings',
                   onPressed: () {
-                    try {
-                      context.go('/settings');
-                    } catch (_) {
-                      try {
-                        context.push('/settings');
-                      } catch (_) {}
-                    }
+                    router?.go('/settings');
                   },
                 ),
               ),
@@ -137,13 +132,13 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
           }
         } catch (e) {
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
+            messenger.showSnackBar(
               SnackBar(
                 content: MediaFeedbackContent(
                   message: 'Failed to start download: ${mediaErrorMessage(e)}',
                 ),
                 behavior: SnackBarBehavior.floating,
-                backgroundColor: Theme.of(context).colorScheme.error,
+                backgroundColor: errorColor,
               ),
             );
           }
@@ -179,6 +174,8 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
     PlaylistInfo playlist,
   ) async {
     if (playlist.videos.isEmpty || _isEnqueueingPlaylist) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.maybeOf(context);
     setState(() => _isEnqueueingPlaylist = true);
     try {
       final tasks = await enqueueBatchMediaDownloads(
@@ -187,7 +184,7 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
       );
       if (!context.mounted) return;
       if (tasks.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(
             content: Text(
               'No downloads could be queued. Check your connection and try each video individually.',
@@ -197,7 +194,9 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
         );
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
+      ref.read(downloadsSelectedTabProvider.notifier).state = 0;
+      router?.go('/downloads?tab=active');
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             tasks.length == playlist.videos.length
@@ -207,12 +206,9 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-      ref.read(downloadsSelectedTabProvider.notifier).state = 0;
-      final router = GoRouter.maybeOf(context);
-      router?.go('/downloads?tab=active');
     } catch (error) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(mediaErrorMessage(error)),
           behavior: SnackBarBehavior.floating,
@@ -380,7 +376,7 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
               mediaErrorMessage(error),
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.outline,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
@@ -468,7 +464,7 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
                       Text(
                         '${playlist.videoCount} videos • ${playlist.author}',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -496,8 +492,26 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
                     _isEnqueueingPlaylist
                         ? null
                         : () => _downloadEntirePlaylist(context, ref, playlist),
-                icon: const Icon(Icons.download_for_offline_rounded),
-                label: const Text('Download Entire Playlist'),
+                icon:
+                    _isEnqueueingPlaylist
+                        ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.38,
+                            ),
+                          ),
+                        )
+                        : const Icon(Icons.download_for_offline_rounded),
+                label: Text(
+                  _isEnqueueingPlaylist
+                      ? 'Queueing…'
+                      : 'Download Entire Playlist',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ],
@@ -506,9 +520,90 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
     );
   }
 
+  String _formatStreamsReadiness(List<StreamInfo> streams) {
+    final topVideos =
+        bestVideoQualityOptions(
+          streams,
+        ).take(2).map((s) => s.qualityLabel).toList();
+    final hasAudio = streams.any((s) => s.isAudioOnly);
+    if (topVideos.isNotEmpty && hasAudio) {
+      return 'Ready · ${topVideos.join(', ')} & Audio';
+    }
+    if (topVideos.isNotEmpty) {
+      return 'Ready · ${topVideos.join(', ')}';
+    }
+    if (hasAudio) {
+      return 'Ready · Audio';
+    }
+    return 'Select resolution, format, and bitrate';
+  }
+
+  Widget _buildDownloadOptionsCard(BuildContext context, MediaInfo mediaInfo) {
+    final theme = Theme.of(context);
+    return Consumer(
+      builder: (context, cardRef, _) {
+        final streamsAsync = cardRef.watch(streamsProvider(widget.url));
+        final isLoading = streamsAsync.isLoading;
+        final subtitleText = streamsAsync.when(
+          data: _formatStreamsReadiness,
+          loading: () => 'Loading download options…',
+          error: (_, _) => 'Select resolution, format, and bitrate',
+        );
+
+        return Card(
+          elevation: 0,
+          color: theme.colorScheme.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
+            ),
+            leading: CircleAvatar(
+              backgroundColor: theme.colorScheme.primaryContainer,
+              child: Icon(
+                Icons.tune_rounded,
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
+            ),
+            title: Text(
+              'Choose Quality & Format',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            subtitle: Text(
+              subtitleText,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing:
+                isLoading
+                    ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: theme.colorScheme.primary,
+                      ),
+                    )
+                    : const Icon(Icons.chevron_right),
+            onTap: () => _openQualitySheet(context, cardRef, mediaInfo),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildDescriptionCard(BuildContext context, String description) {
     final theme = Theme.of(context);
-    final isLong = description.length > 150;
+    final isLong =
+        description.length > 150 || '\n'.allMatches(description).length >= 4;
 
     return Card(
       elevation: 0,
@@ -608,7 +703,11 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
                               initialIsAudio: false,
                             ),
                         icon: const Icon(Icons.download),
-                        label: const Text('Download'),
+                        label: const Text(
+                          'Download',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -622,7 +721,11 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
                               initialIsAudio: true,
                             ),
                         icon: const Icon(Icons.audiotrack),
-                        label: const Text('Audio Only'),
+                        label: const Text(
+                          'Audio Only',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ],
@@ -669,40 +772,7 @@ class _MediaInfoScreenState extends ConsumerState<MediaInfoScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Card(
-                  elevation: 0,
-                  color: theme.colorScheme.surfaceContainerLow,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    leading: CircleAvatar(
-                      backgroundColor: theme.colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.tune_rounded,
-                        color: theme.colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                    title: Text(
-                      'Choose Quality & Format',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    subtitle: Text(
-                      'Select resolution, format, and bitrate',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _openQualitySheet(context, ref, mediaInfo),
-                  ),
-                ),
+                _buildDownloadOptionsCard(context, mediaInfo),
 
                 // Expandable Description
                 if (mediaInfo.description != null &&

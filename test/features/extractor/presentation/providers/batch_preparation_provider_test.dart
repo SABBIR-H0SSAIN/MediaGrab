@@ -448,6 +448,64 @@ void main() {
       expect(controller.state.items.single.status, BatchItemStatus.failed);
     },
   );
+
+  test(
+    'companion audio prefers container-compatible codec over higher bitrate mismatch',
+    () async {
+      const mp4Video = StreamInfo(
+        url: 'https://cdn.example/v.mp4',
+        qualityLabel: '1080p',
+        codec: 'avc1',
+        container: 'mp4',
+        videoHeight: 1080,
+        isVideoOnly: true,
+      );
+      const webmVideo = StreamInfo(
+        url: 'https://cdn.example/v.webm',
+        qualityLabel: '1080p',
+        codec: 'vp9',
+        container: 'webm',
+        videoHeight: 1080,
+        isVideoOnly: true,
+      );
+      const aacAudio = StreamInfo(
+        url: 'https://cdn.example/a.m4a',
+        qualityLabel: '128 kbps',
+        codec: 'mp4a',
+        container: 'm4a',
+        bitrate: 128000,
+        isAudioOnly: true,
+      );
+      const opusAudio = StreamInfo(
+        url: 'https://cdn.example/a.webm',
+        qualityLabel: '160 kbps',
+        codec: 'opus',
+        container: 'webm',
+        bitrate: 160000,
+        isAudioOnly: true,
+      );
+      const highBitrateAac = StreamInfo(
+        url: 'https://cdn.example/a-high.m4a',
+        qualityLabel: '256 kbps',
+        codec: 'mp4a',
+        container: 'm4a',
+        bitrate: 256000,
+        isAudioOnly: true,
+      );
+
+      // MP4 video prefers AAC/M4A over higher-bitrate Opus/WebM.
+      extractor.streams = [mp4Video, opusAudio, aacAudio];
+      controller.edit(0, url(0));
+      await controller.check();
+      expect(controller.state.items.single.audio, aacAudio);
+
+      // WebM video prefers Opus/WebM over higher-bitrate AAC/M4A.
+      extractor.streams = [webmVideo, highBitrateAac, opusAudio];
+      controller.edit(0, url(1));
+      await controller.check();
+      expect(controller.state.items.single.audio, opusAudio);
+    },
+  );
 }
 
 class _TemporaryExtractor extends BatchTestExtractor {

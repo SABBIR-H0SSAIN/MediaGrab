@@ -252,4 +252,105 @@ void main() {
       expect(queued!.single.filePath, endsWith('.mp3'));
     },
   );
+
+  testWidgets(
+    'portrait Shorts 1080x1920 stream matches 1080p defaultVideoQuality via videoResolution',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final extractor = _PortraitExtractor();
+      final engine = DownloadEngine(
+        customDownloadExecution:
+            ({
+              required task,
+              required stream,
+              required targetPath,
+              required onProgress,
+              required onComplete,
+              required onError,
+            }) async {},
+      );
+      addTearDown(engine.dispose);
+      List<DownloadTask>? queued;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            extractorFactoryProvider.overrideWithValue(
+              ExtractorFactory(extractors: [extractor]),
+            ),
+            downloadEngineProvider.overrideWithValue(engine),
+            connectivityProvider.overrideWithValue(null),
+            settingsProvider.overrideWith(
+              (ref) =>
+                  SettingsNotifier()
+                    ..state = const SettingsState(defaultVideoQuality: '1080p'),
+            ),
+          ],
+          child: MaterialApp(
+            home: Consumer(
+              builder:
+                  (context, ref, _) => TextButton(
+                    onPressed: () async {
+                      queued = await enqueueBatchMediaDownloads(
+                        ref: ref,
+                        targetDirectory: '/tmp',
+                        videos: const [
+                          MediaInfo(
+                            id: 'https://www.youtube.com/shorts/short123456',
+                            title: 'Short',
+                            thumbnailUrl: '',
+                            duration: Duration.zero,
+                            uploader: 'Creator',
+                            platform: PlatformType.youtube,
+                          ),
+                        ],
+                      );
+                    },
+                    child: const Text('Queue Short'),
+                  ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Queue Short'));
+      await tester.pumpAndSettle();
+
+      expect(queued, hasLength(1));
+      expect(queued!.single.selectedStream.url, 'https://cdn.example/short1080');
+    },
+  );
+}
+
+class _PortraitExtractor extends BaseExtractor {
+  @override
+  bool canHandle(String url) => true;
+  @override
+  Future<MediaInfo> extractInfo(String url) async => const MediaInfo(
+    id: 'short123456',
+    title: 'Portrait Short',
+    thumbnailUrl: '',
+    duration: Duration.zero,
+    uploader: 'Creator',
+    platform: PlatformType.youtube,
+  );
+  @override
+  Future<List<StreamInfo>> getStreams(String url) async => const [
+    StreamInfo(
+      url: 'https://cdn.example/short1440',
+      qualityLabel: '1440p',
+      codec: 'vp9',
+      container: 'webm',
+      videoWidth: 1440,
+      videoHeight: 2560,
+    ),
+    StreamInfo(
+      url: 'https://cdn.example/short1080',
+      qualityLabel: '1080p',
+      codec: 'h264',
+      container: 'mp4',
+      videoWidth: 1080,
+      videoHeight: 1920,
+    ),
+  ];
 }

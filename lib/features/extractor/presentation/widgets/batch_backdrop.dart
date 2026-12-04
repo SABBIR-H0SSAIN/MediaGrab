@@ -21,6 +21,10 @@ class _BatchBackdropPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+    if (colors.brightness == Brightness.dark &&
+        colors.surface.toARGB32() == 0xFF000000) {
+      return;
+    }
     final intensity = colors.brightness == Brightness.dark ? 1.0 : .6;
     void wash(Offset center, double radius, Color color, double opacity) {
       canvas.drawCircle(

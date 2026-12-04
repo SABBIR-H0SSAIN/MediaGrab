@@ -206,7 +206,7 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                           Text(
                             '${widget.playlist.author} • ${widget.playlist.videoCount} videos',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.outline,
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -251,13 +251,17 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                             onChanged: (_) => _toggleSelectAll(),
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            'Select All',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
+                          Expanded(
+                            child: Text(
+                              'Select All',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -292,7 +296,7 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                           child: Text(
                             'No videos in playlist',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.outline,
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
                         )
@@ -329,19 +333,22 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                                         onChanged: (_) => _toggleItem(video.id),
                                       ),
                                       // Index Pill (#1, #2...)
-                                      Container(
-                                        width: 28,
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          '#${index + 1}',
-                                          style: theme.textTheme.labelMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                                color:
-                                                    theme
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                              ),
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 28,
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            '#${index + 1}',
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.bold,
+                                                  color:
+                                                      theme
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
+                                                ),
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -409,7 +416,12 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                                                           vertical: 1,
                                                         ),
                                                     decoration: BoxDecoration(
-                                                      color: Colors.black87,
+                                                      color: theme
+                                                          .colorScheme
+                                                          .scrim
+                                                          .withValues(
+                                                            alpha: 0.78,
+                                                          ),
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                             4,
@@ -454,7 +466,7 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                                                     color:
                                                         theme
                                                             .colorScheme
-                                                            .outline,
+                                                            .onSurfaceVariant,
                                                   ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,

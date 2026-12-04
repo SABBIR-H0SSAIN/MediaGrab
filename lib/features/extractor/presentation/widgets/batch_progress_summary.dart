@@ -63,10 +63,17 @@ class BatchProgressSummary extends ConsumerWidget {
       children: [
         Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: theme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
         ),
         const SizedBox(height: 4),
-        Text(value, style: theme.titleSmall),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.titleSmall,
+        ),
       ],
     );
     return Container(
@@ -116,9 +123,11 @@ class BatchProgressSummary extends ConsumerWidget {
                 metric('Downloaded', formatFileSize(downloaded)),
                 metric('Remaining', eta),
               ];
-              // Larger accessibility text gets additional room without shrinking it.
-              if (MediaQuery.textScalerOf(context).scale(14) > 20) {
+              // Larger accessibility text or narrow widths get additional room without shrinking.
+              if (MediaQuery.textScalerOf(context).scale(14) > 20 ||
+                  constraints.maxWidth < 280) {
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -135,7 +144,13 @@ class BatchProgressSummary extends ConsumerWidget {
               }
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [for (final m in metrics) Expanded(child: m)],
+                children: [
+                  Expanded(child: metrics[0]),
+                  const SizedBox(width: 8),
+                  Expanded(child: metrics[1]),
+                  const SizedBox(width: 8),
+                  Expanded(child: metrics[2]),
+                ],
               );
             },
           ),

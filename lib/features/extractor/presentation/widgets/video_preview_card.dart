@@ -152,13 +152,16 @@ class VideoPreviewCard extends StatelessWidget {
                       if (mediaInfo.viewCount != null ||
                           mediaInfo.uploadDate != null) ...[
                         const SizedBox(height: 2),
-                        Row(
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             if (mediaInfo.viewCount != null)
                               Text(
                                 mediaInfo.formattedViews,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.outline,
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
                             if (mediaInfo.viewCount != null &&
@@ -166,14 +169,16 @@ class VideoPreviewCard extends StatelessWidget {
                               Text(
                                 ' • ',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.outline,
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
                             if (mediaInfo.uploadDate != null)
                               Text(
                                 _formatDate(mediaInfo.uploadDate!),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.outline,
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
                           ],

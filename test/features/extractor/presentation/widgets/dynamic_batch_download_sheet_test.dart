@@ -77,5 +77,26 @@ void main() {
 
       expect(find.byType(TextField), findsOneWidget);
     });
+
+    testWidgets(
+      'has Close tooltip, PopScope guard, and finite-width Start Download button',
+      (tester) async {
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(body: DynamicBatchDownloadSheet()),
+            ),
+          ),
+        );
+
+        expect(find.byTooltip('Close'), findsOneWidget);
+        expect(find.byType(PopScope), findsOneWidget);
+        final button = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Start Download'),
+        );
+        final minSize = button.style?.minimumSize?.resolve(<WidgetState>{});
+        expect(minSize?.width.isFinite, isTrue);
+      },
+    );
   });
 }

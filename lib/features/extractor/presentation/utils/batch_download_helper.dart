@@ -10,6 +10,7 @@ import '../../domain/entities/media_info.dart';
 import '../../domain/entities/prepared_download.dart';
 import '../../domain/entities/stream_info.dart';
 import '../providers/extractor_provider.dart';
+import 'video_quality_options.dart';
 
 /// Centralized helper to resolve download directories and actual media streams,
 /// sanitize filenames, and enqueue a batch of [MediaInfo] items into [downloadManagerProvider].
@@ -88,7 +89,7 @@ Future<List<DownloadTask>> enqueueBatchMediaDownloads({
         (a, b) =>
             wantsAudio
                 ? (b.bitrate ?? 0).compareTo(a.bitrate ?? 0)
-                : (b.videoHeight ?? 0).compareTo(a.videoHeight ?? 0),
+                : (videoResolution(b) ?? 0).compareTo(videoResolution(a) ?? 0),
       );
       var selected = reviewed?.stream ?? candidates.first;
       final preferredHeight = int.tryParse(
@@ -96,7 +97,7 @@ Future<List<DownloadTask>> enqueueBatchMediaDownloads({
       );
       if (reviewed == null && !wantsAudio && preferredHeight != null) {
         selected = candidates.firstWhere(
-          (s) => s.videoHeight == preferredHeight,
+          (s) => videoResolution(s) == preferredHeight,
           orElse: () => candidates.first,
         );
       }

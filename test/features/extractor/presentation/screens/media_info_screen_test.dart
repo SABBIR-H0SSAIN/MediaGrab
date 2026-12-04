@@ -515,6 +515,92 @@ void main() {
 
     expect(find.text('Show more'), findsOneWidget);
   });
+
+  testWidgets(
+    'short multi-line description with >=4 newlines shows Show more toggle',
+    (tester) async {
+      final multilineMedia = MediaInfo(
+        id: 'sample123',
+        title: 'Sample Video Title',
+        thumbnailUrl: 'https://img.youtube.com/vi/sample123/hqdefault.jpg',
+        duration: const Duration(minutes: 5, seconds: 12),
+        uploader: 'Sample Creator',
+        platform: PlatformType.youtube,
+        description: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            extractorFactoryProvider.overrideWithValue(
+              ExtractorFactory(extractors: [_BatchExtractor()]),
+            ),
+            mediaInfoProvider(
+              testUrl,
+            ).overrideWith((ref) => Future.value(multilineMedia)),
+            streamsProvider(
+              testUrl,
+            ).overrideWith((ref) => Future.value([sampleStream])),
+          ],
+          child: const MaterialApp(home: MediaInfoScreen(url: testUrl)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final showMoreFinder = find.text('Show more');
+      await tester.ensureVisible(showMoreFinder);
+      expect(showMoreFinder, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Choose Quality & Format card shows live stream readiness while loading and when prefetched',
+    (tester) async {
+      final streamsCompleter = Completer<List<StreamInfo>>();
+      const sample720Stream = StreamInfo(
+        url: 'https://example.com/sample123_720.mp4',
+        container: 'mp4',
+        qualityLabel: '720p',
+        codec: 'h264',
+        videoHeight: 720,
+        bitrate: 2500000,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            extractorFactoryProvider.overrideWithValue(
+              ExtractorFactory(extractors: [_BatchExtractor()]),
+            ),
+            mediaInfoProvider(
+              testUrl,
+            ).overrideWith((ref) => Future.value(sampleMedia)),
+            streamsProvider(testUrl).overrideWith((ref) => streamsCompleter.future),
+          ],
+          child: const MaterialApp(home: MediaInfoScreen(url: testUrl)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Choose Quality & Format'), findsOneWidget);
+      expect(find.text('Loading download options…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      streamsCompleter.complete([
+        sampleStream,
+        sample720Stream,
+        sampleAudioStream,
+      ]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Ready · 1080p, 720p & Audio'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    },
+  );
 }
 
 // Playlist enqueue must resolve actual downloadable streams, not page URLs.

@@ -1,6 +1,7 @@
 import '../../../../core/utils/media_error_message.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shimmer/shimmer.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../domain/entities/stream_info.dart';
 import '../providers/extractor_provider.dart';
@@ -324,6 +325,103 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
     );
   }
 
+  Widget _buildLoadingSkeleton(
+    BuildContext context,
+    ScrollController scrollController,
+  ) {
+    final theme = Theme.of(context);
+    final baseColor = theme.colorScheme.surfaceContainerHighest;
+    final highlightColor = theme.colorScheme.surfaceContainer;
+
+    return Shimmer.fromColors(
+      baseColor: baseColor,
+      highlightColor: highlightColor,
+      child: ListView.builder(
+        controller: scrollController,
+        padding: const EdgeInsets.only(bottom: 8),
+        itemCount: 4,
+        itemBuilder: (context, index) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.5,
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(radius: 20, backgroundColor: baseColor),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 68,
+                              height: 16,
+                              decoration: BoxDecoration(
+                                color: baseColor,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 36,
+                              height: 16,
+                              decoration: BoxDecoration(
+                                color: baseColor,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 32,
+                              height: 16,
+                              decoration: BoxDecoration(
+                                color: baseColor,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          width: 64,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: baseColor,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: baseColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildStreamTile({
     required BuildContext context,
     required StreamInfo stream,
@@ -430,7 +528,7 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
                         ? theme.colorScheme.onPrimaryContainer.withValues(
                           alpha: 0.8,
                         )
-                        : theme.colorScheme.outline,
+                        : theme.colorScheme.onSurfaceVariant,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -602,65 +700,42 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
                     final videoStreams = _videoOptions(streams);
                     final audioStreams =
                         streams.where((s) => s.isAudioOnly).toList();
+                    final isAudioTab = _tabController.index == 1;
+                    final activeStreams =
+                        isAudioTab ? audioStreams : videoStreams;
 
-                    return TabBarView(
-                      controller: _tabController,
-                      children: [
-                        // Video Tab
-                        videoStreams.isEmpty
-                            ? Center(
-                              child: Text(
-                                'No video streams found',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.outline,
-                                ),
-                              ),
-                            )
-                            : ListView.builder(
-                              controller: scrollController,
-                              padding: const EdgeInsets.only(bottom: 8),
-                              itemCount: videoStreams.length,
-                              itemBuilder: (context, index) {
-                                final stream = videoStreams[index];
-                                final isSelected =
-                                    effectiveVideoStream == stream;
-                                return _buildStreamTile(
-                                  context: context,
-                                  stream: stream,
-                                  isSelected: isSelected,
-                                );
-                              },
-                            ),
-                        // Audio Tab
-                        audioStreams.isEmpty
-                            ? Center(
-                              child: Text(
-                                'No audio streams found',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.outline,
-                                ),
-                              ),
-                            )
-                            : ListView.builder(
-                              controller: scrollController,
-                              padding: const EdgeInsets.only(bottom: 8),
-                              itemCount: audioStreams.length,
-                              itemBuilder: (context, index) {
-                                final stream = audioStreams[index];
-                                final isSelected =
-                                    effectiveAudioStream == stream;
-                                return _buildStreamTile(
-                                  context: context,
-                                  stream: stream,
-                                  isSelected: isSelected,
-                                );
-                              },
-                            ),
-                      ],
+                    if (activeStreams.isEmpty) {
+                      return Center(
+                        child: Text(
+                          isAudioTab
+                              ? 'No audio streams found'
+                              : 'No video streams found',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      );
+                    }
+
+                    return ListView.builder(
+                      controller: scrollController,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      itemCount: activeStreams.length,
+                      itemBuilder: (context, index) {
+                        final stream = activeStreams[index];
+                        final isSelected =
+                            isAudioTab
+                                ? effectiveAudioStream == stream
+                                : effectiveVideoStream == stream;
+                        return _buildStreamTile(
+                          context: context,
+                          stream: stream,
+                          isSelected: isSelected,
+                        );
+                      },
                     );
                   },
-                  loading:
-                      () => const Center(child: CircularProgressIndicator()),
+                  loading: () => _buildLoadingSkeleton(context, scrollController),
                   error:
                       (error, stack) => Center(
                         child: Padding(
@@ -685,7 +760,7 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
                                 mediaErrorMessage(error),
                                 textAlign: TextAlign.center,
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.outline,
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -712,7 +787,11 @@ class _QualitySelectorSheetState extends ConsumerState<QualitySelectorSheet>
                   child: SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      icon: const Icon(Icons.download),
+                      icon: Icon(
+                        widget.selectionOnly
+                            ? Icons.check_rounded
+                            : Icons.download,
+                      ),
                       label: Text(
                         widget.selectionOnly
                             ? 'Use quality'

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:mediagrab/features/extractor/domain/entities/stream_info.dart';
 import 'package:mediagrab/features/extractor/presentation/providers/extractor_provider.dart';
 import 'package:mediagrab/features/extractor/presentation/widgets/quality_selector_sheet.dart';
@@ -541,6 +543,72 @@ void main() {
       // Material BottomSheet drag handle widget is rendered above it.
       final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
       expect(sheet.showDragHandle, isFalse);
+    },
+  );
+
+  testWidgets(
+    'switching tabs keeps a single attached ListView and uses check icon in selectionOnly mode',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            streamsProvider(testUrl).overrideWith(
+              (ref) => Future.value([
+                videoStream1,
+                videoStream2,
+                audioStream,
+                audioStream2,
+              ]),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: QualitySelectorSheet(url: testUrl, selectionOnly: true),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ListView), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.download), findsNothing);
+
+      await tester.tap(find.text('Audio'));
+      await tester.pump();
+      expect(find.byType(ListView), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('128 kbps'), findsOneWidget);
+
+      await tester.tap(find.text('Video'));
+      await tester.pump();
+      expect(find.byType(ListView), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('1080p'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'QualitySelectorSheet renders Shimmer skeleton while streams are loading',
+    (tester) async {
+      final completer = Completer<List<StreamInfo>>();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            streamsProvider(testUrl).overrideWith((ref) => completer.future),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: QualitySelectorSheet(url: testUrl)),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(Shimmer), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }

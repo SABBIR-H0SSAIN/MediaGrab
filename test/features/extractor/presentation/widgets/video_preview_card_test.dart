@@ -48,4 +48,28 @@ void main() {
       expect(find.text('YouTube'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'VideoPreviewCard does not overflow at narrow width and large text scale',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+            child: Scaffold(
+              body: SizedBox(
+                width: 280,
+                child: VideoPreviewCard(mediaInfo: sampleMedia),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('1.4B views'), findsOneWidget);
+      expect(find.text('Oct 25, 2009'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -8,6 +8,7 @@ import '../../../../core/utils/file_utils.dart';
 import '../../../../core/utils/media_error_message.dart';
 import '../../../../shared/widgets/media_link_field.dart';
 import '../../../../shared/widgets/brand_artwork.dart';
+import '../widgets/batch_backdrop.dart';
 import '../widgets/batch_edit_link_dialog.dart';
 import '../widgets/batch_quality_picker.dart';
 import '../widgets/quality_selector_sheet.dart';
@@ -263,6 +264,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
             (context) => AlertDialog(
               title: Text(title),
               content: Text(description),
+              actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               actionsAlignment: MainAxisAlignment.end,
               actions: [
                 TextButton(
@@ -933,23 +935,39 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
         ),
       ),
     );
+    void toggleAutoAdd(bool value) {
+      _inputDebounce?.cancel();
+      controller.setAutoAdd(value);
+      if (value && _input.text.trim().isNotEmpty) _type(_input.text);
+    }
+
     final autoAddSwitch = Switch(
       key: const ValueKey('batch_auto_add'),
       value: batch.autoAdd,
-      onChanged: (value) {
-        _inputDebounce?.cancel();
-        controller.setAutoAdd(value);
-        if (value && _input.text.trim().isNotEmpty) _type(_input.text);
-      },
+      onChanged: toggleAutoAdd,
     );
-    final automatic = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('Auto Add', style: theme.textTheme.bodyMedium),
-        const SizedBox(width: 4),
-        autoAddSwitch,
-      ],
+    Widget buildAutoAdd({bool expanded = false}) => MergeSemantics(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => toggleAutoAdd(!batch.autoAdd),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment:
+                expanded
+                    ? MainAxisAlignment.spaceBetween
+                    : MainAxisAlignment.start,
+            children: [
+              Text('Auto Add', style: theme.textTheme.bodyMedium),
+              if (!expanded) const SizedBox(width: 4),
+              autoAddSwitch,
+            ],
+          ),
+        ),
+      ),
     );
+    final automatic = buildAutoAdd();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
@@ -964,13 +982,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
               children: [
                 quality,
                 const Divider(height: 1),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Auto Add', style: theme.textTheme.bodyMedium),
-                    autoAddSwitch,
-                  ],
-                ),
+                buildAutoAdd(expanded: true),
               ],
             );
           }
@@ -1096,6 +1108,13 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                                     ],
                                   ),
                                 ),
+                                actionsPadding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  16,
+                                ),
+                                actionsAlignment: MainAxisAlignment.end,
                                 actions: [
                                   TextButton(
                                     onPressed: () => Navigator.pop(context),
@@ -1108,9 +1127,10 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
             ),
           ],
         ),
-        body: SafeArea(
-          bottom: false,
-          child: CustomScrollView(
+        body: BatchBackdrop(
+          child: SafeArea(
+            bottom: false,
+            child: CustomScrollView(
             controller: _scroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
@@ -1273,6 +1293,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
             ],
           ),
         ),
+        ),
         bottomNavigationBar: DecoratedBox(
           decoration: BoxDecoration(
             color: colors.surface,
@@ -1311,6 +1332,8 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                               ),
                               label: Text(
                                 canPause ? 'Pause All' : 'Resume All',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
@@ -1319,7 +1342,11 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                             child: OutlinedButton.icon(
                               onPressed: () => _batchControl(cancel: true),
                               icon: const Icon(Icons.close, size: 20),
-                              label: const Text('Cancel All'),
+                              label: const Text(
+                                'Cancel All',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ),
                         ];
@@ -1334,11 +1361,18 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                                         : null,
                                 child: Text(
                                   canPause ? 'Pause All' : 'Resume All',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              const SizedBox(height: 8),
                               OutlinedButton(
                                 onPressed: () => _batchControl(cancel: true),
-                                child: const Text('Cancel All'),
+                                child: const Text(
+                                  'Cancel All',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ],
                           );

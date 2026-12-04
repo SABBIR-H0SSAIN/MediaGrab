@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/utils/media_error_message.dart';
 import '../../../../core/utils/url_parser.dart';
 import '../../../downloads/presentation/providers/download_manager_provider.dart';
 import '../../../downloads/domain/entities/download_task.dart';
@@ -185,7 +186,11 @@ class _DynamicBatchDownloadSheetState
         if (!mounted) return;
         setState(() => _isSubmitting = false);
         messenger.showSnackBar(
-          SnackBar(content: Text('Could not queue downloads: $error')),
+          SnackBar(
+            content: Text(
+              'Could not queue downloads: ${mediaErrorMessage(error)}',
+            ),
+          ),
         );
         return;
       }
@@ -227,13 +232,15 @@ class _DynamicBatchDownloadSheetState
     final filledCount =
         _controllers.where((c) => c.text.trim().isNotEmpty).length;
 
-    return Dialog(
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Dialog(
       backgroundColor: dialogBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
         side: BorderSide(color: borderColor),
       ),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.82,
@@ -287,7 +294,11 @@ class _DynamicBatchDownloadSheetState
                       color: subtitleColor,
                       size: 22,
                     ),
-                    onPressed: () => Navigator.of(context).pop(),
+                    tooltip: 'Close',
+                    onPressed:
+                        _isSubmitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
@@ -439,17 +450,17 @@ class _DynamicBatchDownloadSheetState
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  minimumSize: const Size(double.infinity, 50),
+                  minimumSize: const Size(0, 50),
                 ),
                 onPressed: _isSubmitting ? null : _handleStartDownload,
                 child:
                     _isSubmitting
-                        ? const SizedBox(
+                        ? SizedBox(
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: colors.onPrimary,
                           ),
                         )
                         : Text(
@@ -467,6 +478,7 @@ class _DynamicBatchDownloadSheetState
           ),
         ),
       ),
+    ),
     );
   }
 }

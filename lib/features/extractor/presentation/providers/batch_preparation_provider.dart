@@ -661,7 +661,28 @@ class BatchPreparationController extends StateNotifier<BatchPreparationState> {
       );
     }
     final selected = candidates.first;
-    final companion = selected.isVideoOnly ? audio.first : null;
+    StreamInfo? companion;
+    if (selected.isVideoOnly && audio.isNotEmpty) {
+      final isWebm = selected.container.toLowerCase() == 'webm';
+      bool isCompatible(StreamInfo a) {
+        final codec = a.codec.toLowerCase();
+        final container = a.container.toLowerCase();
+        return isWebm
+            ? (codec.contains('opus') || container == 'webm')
+            : (codec.contains('mp4a') ||
+                codec.contains('aac') ||
+                container == 'm4a' ||
+                container == 'mp4');
+      }
+
+      final compatibleAudio = List<StreamInfo>.from(audio)..sort((a, b) {
+        final aCompat = isCompatible(a);
+        final bCompat = isCompatible(b);
+        if (aCompat != bCompat) return aCompat ? -1 : 1;
+        return (b.bitrate ?? 0).compareTo(a.bitrate ?? 0);
+      });
+      companion = compatibleAudio.first;
+    }
     return item.copy(
       status: BatchItemStatus.ready,
       selected: selected,
