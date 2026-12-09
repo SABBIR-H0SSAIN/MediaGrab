@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediagrab/features/home/presentation/widgets/platform_chip.dart';
@@ -127,6 +128,93 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(downloadedUrl, testUrl);
+    });
+
+    testWidgets(
+      'shows errorText and dimmed button for unsupported URL and supports onSubmitted for valid URL',
+      (tester) async {
+        String? submittedUrl;
+        await tester.pumpWidget(
+          buildTestWidget(onDownload: (url) => submittedUrl = url),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byType(TextField),
+          'https://example.com/not-supported',
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Unsupported link. Paste a YouTube, Facebook, or Instagram URL.',
+          ),
+          findsOneWidget,
+        );
+        final disabledDecoratedBox = tester.widget<DecoratedBox>(
+          find
+              .ancestor(
+                of: find.widgetWithText(FilledButton, 'Analyze & Download'),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        expect(
+          (disabledDecoratedBox.decoration as BoxDecoration).gradient,
+          isNull,
+        );
+
+        const validUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+        await tester.enterText(find.byType(TextField), validUrl);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Unsupported link. Paste a YouTube, Facebook, or Instagram URL.',
+          ),
+          findsNothing,
+        );
+        final enabledDecoratedBox = tester.widget<DecoratedBox>(
+          find
+              .ancestor(
+                of: find.widgetWithText(FilledButton, 'Analyze & Download'),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        expect(
+          (enabledDecoratedBox.decoration as BoxDecoration).gradient,
+          isNotNull,
+        );
+
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(submittedUrl, validUrl);
+      },
+    );
+
+    testWidgets('shows SnackBar when clipboard paste throws an error', (
+      tester,
+    ) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.getData') {
+              throw PlatformException(code: 'CLIPBOARD_ERROR');
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Paste from clipboard'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not read clipboard'), findsOneWidget);
     });
   });
 }

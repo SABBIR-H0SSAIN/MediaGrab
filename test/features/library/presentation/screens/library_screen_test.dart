@@ -195,4 +195,75 @@ void main() {
 
     expect(find.text('Flutter Advanced Architecture'), findsOneWidget);
   });
+
+  testWidgets('Audio filter hides view-mode toggle in sort menu', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildTestableScreen(items: [sampleVideo, sampleAudio]),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Audio'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Sort by'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Switch to list view'), findsNothing);
+    expect(find.text('Switch to grid view'), findsNothing);
+    expect(find.text('Newest'), findsOneWidget);
+  });
+
+  testWidgets('search controls have tooltips and PopScope exits search', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildTestableScreen(items: [sampleVideo, sampleAudio]),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Search media'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Close search'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Synthwave');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Clear search'), findsOneWidget);
+
+    final popScope = tester.widget<PopScope>(
+      find.byWidgetPredicate((w) => w is PopScope),
+    );
+    expect(popScope.canPop, isFalse);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Flutter Advanced Architecture'), findsOneWidget);
+
+    popScope.onPopInvokedWithResult?.call(false, null);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('Open with shows floating SnackBar when openMediaFile fails', (
+    tester,
+  ) async {
+    await tester.pumpWidget(buildTestableScreen(items: [sampleVideo]));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Action menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open with'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(
+      find.textContaining('Could not open file: File not found'),
+      findsOneWidget,
+    );
+  });
 }

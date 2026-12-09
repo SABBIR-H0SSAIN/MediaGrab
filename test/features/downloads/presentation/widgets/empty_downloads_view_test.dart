@@ -54,5 +54,21 @@ void main() {
       await tester.tap(find.text('Paste Link to Download'));
       expect(pressed, isTrue);
     });
+
+    testWidgets('scrolls cleanly without vertical overflow on short viewports', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(height: 200, child: EmptyDownloadsView()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SingleChildScrollView), findsOneWidget);
+    });
   });
 }

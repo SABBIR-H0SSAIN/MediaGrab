@@ -51,6 +51,10 @@ class MediaLinkField extends StatelessWidget {
         filled: true,
         fillColor: scheme.surfaceContainerLow,
         prefixIcon: Icon(Icons.link, size: 20, color: scheme.onSurfaceVariant),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 40,
+          minHeight: 40,
+        ),
         suffixIcon: ValueListenableBuilder<TextEditingValue>(
           valueListenable: controller,
           builder:
@@ -96,7 +100,7 @@ class MediaLinkField extends StatelessWidget {
           borderSide: BorderSide(color: scheme.error, width: 2),
         ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
+          horizontal: 12,
           vertical: 14,
         ),
         errorText: errorText,

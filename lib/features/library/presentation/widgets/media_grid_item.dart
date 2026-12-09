@@ -253,38 +253,46 @@ class MediaGridItem extends ConsumerWidget {
     );
   }
 
+  Widget _buildNetworkThumbnail(ThemeData theme) {
+    return CachedNetworkImage(
+      imageUrl: item.thumbnailUrl!,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      placeholder:
+          (context, url) => Container(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ),
+      errorWidget: (context, url, error) => _buildPlaceholder(theme),
+    );
+  }
+
   Widget _buildThumbnail(BuildContext context) {
     final theme = Theme.of(context);
+    final hasNetworkThumbnail =
+        item.thumbnailUrl != null && item.thumbnailUrl!.startsWith('http');
 
     Widget thumbnailContent;
-    if (item.thumbnailPath != null &&
-        item.thumbnailPath!.isNotEmpty &&
-        File(item.thumbnailPath!).existsSync()) {
+    if (item.thumbnailPath != null && item.thumbnailPath!.isNotEmpty) {
       thumbnailContent = Image.file(
         File(item.thumbnailPath!),
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
+        errorBuilder:
+            (context, error, stackTrace) =>
+                hasNetworkThumbnail
+                    ? _buildNetworkThumbnail(theme)
+                    : _buildPlaceholder(theme),
       );
-    } else if (item.thumbnailUrl != null &&
-        item.thumbnailUrl!.startsWith('http')) {
-      thumbnailContent = CachedNetworkImage(
-        imageUrl: item.thumbnailUrl!,
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
-        placeholder:
-            (context, url) => Container(
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Center(
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-            ),
-        errorWidget: (context, url, error) => _buildPlaceholder(theme),
-      );
+    } else if (hasNetworkThumbnail) {
+      thumbnailContent = _buildNetworkThumbnail(theme);
     } else {
       thumbnailContent = _buildPlaceholder(theme);
     }

@@ -174,4 +174,30 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     },
   );
+
+  testWidgets(
+    'renders Image.file with errorBuilder when thumbnailPath is provided without sync I/O',
+    (tester) async {
+      final itemWithMissingThumb = LibraryMediaItem(
+        id: 'test-thumb',
+        title: 'Local Thumbnail Video',
+        filePath: '/storage/downloads/local.mp4',
+        fileSize: 10 * 1024 * 1024,
+        fileType: FileType.video,
+        thumbnailPath: '/non/existent/thumb.jpg',
+        platform: PlatformType.youtube,
+        downloadedAt: DateTime(2026, 1, 1),
+      );
+
+      await tester.pumpWidget(
+        buildTestableWidget(item: itemWithMissingThumb),
+      );
+      await tester.pump();
+
+      final imageFinder = find.byType(Image);
+      expect(imageFinder, findsOneWidget);
+      final imageWidget = tester.widget<Image>(imageFinder);
+      expect(imageWidget.errorBuilder, isNotNull);
+    },
+  );
 }

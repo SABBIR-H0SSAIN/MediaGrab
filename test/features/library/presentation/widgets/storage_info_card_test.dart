@@ -114,4 +114,64 @@ void main() {
     final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
     expect(sheet.showDragHandle, isTrue);
   });
+
+  testWidgets(
+    'uses relative Video/Audio proportion bar, Material ripple, and singular/plural file counts',
+    (tester) async {
+      final videoItem = LibraryMediaItem(
+        id: '1',
+        title: 'Video 1',
+        filePath: '/path/1.mp4',
+        fileSize: 100 * 1024 * 1024,
+        fileType: FileType.video,
+        downloadedAt: DateTime.now(),
+        platform: PlatformType.youtube,
+      );
+      final audioItem1 = LibraryMediaItem(
+        id: '2',
+        title: 'Song 1',
+        filePath: '/path/1.mp3',
+        fileSize: 25 * 1024 * 1024,
+        fileType: FileType.audio,
+        downloadedAt: DateTime.now(),
+        platform: PlatformType.youtube,
+      );
+      final audioItem2 = LibraryMediaItem(
+        id: '3',
+        title: 'Song 2',
+        filePath: '/path/2.mp3',
+        fileSize: 25 * 1024 * 1024,
+        fileType: FileType.audio,
+        downloadedAt: DateTime.now(),
+        platform: PlatformType.youtube,
+      );
+
+      await tester.pumpWidget(
+        buildTestableWidget(initialItems: [videoItem, audioItem1, audioItem2]),
+      );
+      await tester.pumpAndSettle();
+
+      // InkWell is backed by a Material ancestor for visible touch ripple.
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('app_storage_card')),
+          matching: find.byType(Material),
+        ),
+        findsWidgets,
+      );
+
+      // Relative ratio: 100 MB video / 150 MB total = 2/3.
+      final indicator = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(indicator.value, closeTo(100 / 150, 0.001));
+
+      // Open breakdown sheet and verify singular/plural file labels.
+      await tester.tap(find.byKey(const ValueKey('app_storage_card')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('(1 file)'), findsOneWidget);
+      expect(find.text('(2 files)'), findsOneWidget);
+    },
+  );
 }

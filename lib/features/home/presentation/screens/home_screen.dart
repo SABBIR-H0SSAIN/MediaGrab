@@ -80,26 +80,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   void _showInfoDialog(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
+          scrollable: true,
+          actionsAlignment: MainAxisAlignment.end,
           title: Row(
             children: [
               const MediaGrabMark(size: 36),
               const SizedBox(width: 12),
-              Text(
-                AppConstants.appName,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  AppConstants.appName,
+                  style: TextStyle(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
@@ -115,7 +113,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 '• YouTube, Facebook & Instagram supported\n'
                 '• Automatic FFmpeg stream merging',
                 style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: colorScheme.onSurfaceVariant,
                   fontSize: 13,
                   height: 1.4,
                 ),
@@ -127,7 +125,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onPressed: () => Navigator.pop(dialogContext),
               child: Text(
                 'Close',
-                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+                style: TextStyle(color: colorScheme.primary),
               ),
             ),
           ],
@@ -143,7 +141,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final infoIconColor = theme.colorScheme.onSurfaceVariant;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: theme.colorScheme.surface,
       body: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -201,37 +199,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
                       const SizedBox(height: 16),
 
-                      SizedBox(
-                        height: 128,
-                        width: double.infinity,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(left: 12, top: 18),
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    const TextSpan(text: 'Download videos,\n'),
-                                    TextSpan(
-                                      text: 'fast',
-                                      style: TextStyle(
-                                        color: theme.colorScheme.primary,
-                                      ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 128),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              left: 12,
+                              top: 18,
+                              bottom: 12,
+                            ),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  const TextSpan(text: 'Download videos,\n'),
+                                  TextSpan(
+                                    text: 'fast',
+                                    style: TextStyle(
+                                      color: theme.colorScheme.primary,
                                     ),
-                                    const TextSpan(text: ' and simple'),
-                                  ],
-                                ),
-                                style: TextStyle(
-                                  fontSize: 26,
-                                  height: 1.2,
-                                  fontWeight: FontWeight.w700,
-                                  color: headingColor,
-                                  letterSpacing: -.4,
-                                ),
+                                  ),
+                                  const TextSpan(text: ' and simple'),
+                                ],
+                              ),
+                              style: TextStyle(
+                                fontSize: 26,
+                                height: 1.2,
+                                fontWeight: FontWeight.w700,
+                                color: headingColor,
+                                letterSpacing: -.4,
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ],

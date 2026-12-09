@@ -114,5 +114,37 @@ void main() {
 
       expect(find.text('Copied link detected'), findsNothing);
     });
+
+    testWidgets(
+      'maintains >= 48dp touch targets and renders cleanly on narrow 320dp screen',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        const testUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        container.read(clipboardBannerProvider.notifier).setDetectedUrl(testUrl);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: Scaffold(body: ClipboardBanner())),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        final extractSize = tester.getSize(
+          find.widgetWithText(FilledButton, 'Extract'),
+        );
+        final dismissSize = tester.getSize(find.byTooltip('Dismiss'));
+        expect(extractSize.height, greaterThanOrEqualTo(48));
+        expect(dismissSize.width, greaterThanOrEqualTo(48));
+        expect(dismissSize.height, greaterThanOrEqualTo(48));
+      },
+    );
   });
 }

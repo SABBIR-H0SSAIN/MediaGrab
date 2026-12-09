@@ -410,5 +410,82 @@ void main() {
       expect(find.text('Cancelled'), findsOneWidget);
       expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
     });
+
+    testWidgets(
+      'downloading metrics row does not overflow on narrow screens',
+      (tester) async {
+        final activeTask = DownloadTask(
+          id: 'task-narrow-1',
+          mediaInfo: testMediaInfo,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.downloading,
+          progress: 0.52,
+          downloadedBytes: 520 * 1024 * 1024,
+          totalBytes: 1024 * 1024 * 1024,
+          speedBytesPerSecond: 12.5 * 1024 * 1024,
+          createdAt: now,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 280,
+                child: DownloadTile(task: activeTask, animate: false),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('52.0%'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'tapping failed DownloadTile opens scrollable error dialog with full message and retry',
+      (tester) async {
+        DownloadTask? retriedTask;
+        const fullError =
+            'HTTP 403 Forbidden: The remote server rejected the signed stream URL after expiration.';
+
+        final failedTask = DownloadTask(
+          id: 'task-failed-dialog',
+          mediaInfo: testMediaInfo,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.failed,
+          errorMessage: fullError,
+          createdAt: now,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DownloadTile(
+                task: failedTask,
+                animate: false,
+                onRetry: (t) => retriedTask = t,
+              ),
+            ),
+          ),
+        );
+
+        final errorPreview = tester.widget<Text>(find.text(fullError));
+        expect(errorPreview.maxLines, 2);
+
+        await tester.tap(find.text('Amazing Landscape 4K'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.text('Download Failed'), findsOneWidget);
+        expect(find.byType(SelectableText), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+        await tester.pumpAndSettle();
+
+        expect(retriedTask?.id, 'task-failed-dialog');
+      },
+    );
   });
 }

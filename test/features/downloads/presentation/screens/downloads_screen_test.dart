@@ -617,5 +617,108 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'search empty state shows Clear Search CTA, tooltip, and PopScope exits search',
+      (tester) async {
+        final activeTask = DownloadTask(
+          id: 'task-search-empty-1',
+          mediaInfo: testMediaInfo,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.downloading,
+          progress: 0.4,
+          createdAt: DateTime.now(),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              downloadEngineProvider.overrideWithValue(engine),
+              downloadManagerProvider.overrideWith((ref) {
+                final notifier = DownloadManagerNotifier(engine);
+                notifier.setTasks([activeTask]);
+                return notifier;
+              }),
+            ],
+            child: const MaterialApp(home: DownloadsScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('downloads_search_action')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'NoSuchDownloadXYZ');
+        await tester.pumpAndSettle();
+
+        expect(find.text('No matching downloads'), findsOneWidget);
+        expect(find.text('Clear Search'), findsOneWidget);
+        expect(find.text('Paste Link to Download'), findsNothing);
+        expect(find.byTooltip('Clear search'), findsOneWidget);
+
+        final popScope = tester.widget<PopScope>(
+          find.byWidgetPredicate((w) => w is PopScope),
+        );
+        expect(popScope.canPop, isFalse);
+
+        // Tap Clear Search button to restore list
+        await tester.tap(find.text('Clear Search'));
+        await tester.pumpAndSettle();
+        expect(find.text('Advanced Flutter Architecture'), findsOneWidget);
+
+        // System back exits search mode
+        popScope.onPopInvokedWithResult?.call(false, null);
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'active header with both Pause All and Resume All wraps cleanly on narrow screen',
+      (tester) async {
+        tester.view.physicalSize = const Size(300, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final activeTask = DownloadTask(
+          id: 'task-hdr-1',
+          mediaInfo: testMediaInfo,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.downloading,
+          progress: 0.4,
+          createdAt: DateTime.now(),
+        );
+        final pausedTask = DownloadTask(
+          id: 'task-hdr-2',
+          mediaInfo: testMediaInfo2,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.paused,
+          progress: 0.2,
+          createdAt: DateTime.now(),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              downloadEngineProvider.overrideWithValue(engine),
+              downloadManagerProvider.overrideWith((ref) {
+                final notifier = DownloadManagerNotifier(engine);
+                notifier.setTasks([activeTask, pausedTask]);
+                return notifier;
+              }),
+            ],
+            child: const MaterialApp(home: DownloadsScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Pause All'), findsOneWidget);
+        expect(find.text('Resume All'), findsOneWidget);
+      },
+    );
   });
 }

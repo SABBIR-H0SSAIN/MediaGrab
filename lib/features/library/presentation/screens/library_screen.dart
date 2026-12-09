@@ -2,6 +2,7 @@ import '../../../player/domain/playback_state.dart';
 import '../../../player/presentation/utils/playback_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../shared/widgets/completed_media_tile.dart';
 import '../../../../core/utils/file_utils.dart';
@@ -62,6 +63,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         _searchFocusNode.requestFocus();
       }
     });
+  }
+
+  Future<void> _openExternal(BuildContext context, String filePath) async {
+    final result = await openMediaFile(filePath);
+    if (result.type != ResultType.done && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not open file: ${result.message}'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _handleOpenMedia(BuildContext context, LibraryMediaItem item) {
@@ -186,7 +199,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     title: const Text('Open with'),
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      openMediaFile(item.filePath);
+                      _openExternal(context, item.filePath);
                     },
                   ),
                   ListTile(
@@ -382,6 +395,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     ThemeData theme,
     LibraryViewMode viewMode,
     LibrarySort currentSort,
+    LibraryFilter currentFilter,
   ) {
     if (_isSearching) {
       return AppBar(
@@ -389,6 +403,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
+          tooltip: 'Close search',
           onPressed: _toggleSearch,
         ),
         title: TextField(
@@ -409,12 +424,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           if (_searchController.text.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.close_rounded),
+              tooltip: 'Clear search',
               onPressed: () {
                 _searchController.clear();
                 ref.read(librarySearchQueryProvider.notifier).state = '';
               },
             ),
-          _buildSortMenu(currentSort),
+          _buildSortMenu(viewMode, currentSort, currentFilter),
         ],
       );
     }
@@ -436,7 +452,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           tooltip: 'Search media',
           onPressed: _toggleSearch,
         ),
-        _buildSortMenu(currentSort),
+        _buildSortMenu(viewMode, currentSort, currentFilter),
       ],
     );
   }
@@ -449,7 +465,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     } catch (_) {}
   }
 
-  Widget _buildSortMenu(LibrarySort currentSort) {
+  Widget _buildSortMenu(
+    LibraryViewMode viewMode,
+    LibrarySort currentSort,
+    LibraryFilter currentFilter,
+  ) {
+    final isAudioFilter = currentFilter == LibraryFilter.audio;
+
     return PopupMenuButton<Object>(
       icon: const Icon(Icons.tune_rounded),
       tooltip: 'Sort by',
@@ -466,31 +488,33 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       },
       itemBuilder:
           (context) => <PopupMenuEntry<Object>>[
-            PopupMenuItem<Object>(
-              value:
-                  ref.watch(libraryViewModeProvider) == LibraryViewMode.grid
-                      ? LibraryViewMode.list
-                      : LibraryViewMode.grid,
-              child: Row(
-                children: [
-                  Icon(
-                    ref.watch(libraryViewModeProvider) == LibraryViewMode.grid
-                        ? Icons.view_list_rounded
-                        : Icons.grid_view_rounded,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      ref.watch(libraryViewModeProvider) == LibraryViewMode.grid
-                          ? 'Switch to list view'
-                          : 'Switch to grid view',
+            if (!isAudioFilter) ...[
+              PopupMenuItem<Object>(
+                value:
+                    viewMode == LibraryViewMode.grid
+                        ? LibraryViewMode.list
+                        : LibraryViewMode.grid,
+                child: Row(
+                  children: [
+                    Icon(
+                      viewMode == LibraryViewMode.grid
+                          ? Icons.view_list_rounded
+                          : Icons.grid_view_rounded,
+                      size: 20,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        viewMode == LibraryViewMode.grid
+                            ? 'Switch to list view'
+                            : 'Switch to grid view',
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const PopupMenuDivider(),
+              const PopupMenuDivider(),
+            ],
             ...LibrarySort.values.map((sort) {
               final isSelected = sort == currentSort;
               return PopupMenuItem<Object>(
@@ -536,8 +560,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         viewMode == LibraryViewMode.list ||
         currentFilter == LibraryFilter.audio;
 
-    return Scaffold(
-      appBar: _buildAppBar(context, theme, viewMode, currentSort),
+    return PopScope(
+      canPop: !_isSearching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isSearching) {
+          _toggleSearch();
+        }
+      },
+      child: Scaffold(
+        appBar: _buildAppBar(
+          context,
+          theme,
+          viewMode,
+          currentSort,
+          currentFilter,
+        ),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -652,6 +689,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }

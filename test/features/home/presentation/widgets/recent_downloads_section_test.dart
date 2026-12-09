@@ -17,6 +17,7 @@ void main() {
     required String quality,
     DownloadStatus status = DownloadStatus.completed,
     double progress = 1.0,
+    String? filePath,
   }) {
     return DownloadTask(
       id: id,
@@ -36,6 +37,7 @@ void main() {
       ),
       status: status,
       progress: progress,
+      filePath: filePath,
       createdAt: DateTime.now(),
     );
   }
@@ -195,15 +197,129 @@ void main() {
             child: MaterialApp.router(routerConfig: router),
           ),
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
 
         await tester.tap(find.text('Active Download Card'));
+        await tester.pump(const Duration(milliseconds: 250));
         await tester.pumpAndSettle();
 
         expect(navigatedTab, 'active');
         expect(container.read(downloadsSelectedTabProvider), 0);
       },
     );
+
+    testWidgets(
+      'scales horizontal list height at 1.6x text scale without overflow and keeps See all >= 48dp',
+      (tester) async {
+        final semanticsHandle = tester.ensureSemantics();
+        try {
+          final task = createDummyTask(
+          id: 'scale-1',
+          title: 'Very Long Video Title That Wraps Across Two Lines Easily',
+          quality: '1080p',
+          status: DownloadStatus.completed,
+          filePath: '/tmp/video.mp4',
+        );
+        final pausedTask = createDummyTask(
+          id: 'scale-2',
+          title: 'Paused Video Title',
+          quality: '720p',
+          status: DownloadStatus.paused,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              recentDownloadsProvider.overrideWithValue([task, pausedTask]),
+            ],
+            child: MaterialApp(
+              builder:
+                  (context, child) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: const TextScaler.linear(1.6)),
+                    child: child!,
+                  ),
+              home: const Scaffold(body: RecentDownloadsSection()),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        final seeAllSize = tester.getSize(
+          find.widgetWithText(TextButton, 'See all'),
+        );
+        expect(seeAllSize.height, greaterThanOrEqualTo(48));
+        expect(seeAllSize.width, greaterThanOrEqualTo(48));
+
+        // Playable completed card shows play icon overlay and Semantics hint.
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.button == true &&
+                w.properties.hint == 'Tap to play',
+          ),
+          findsOneWidget,
+        );
+        final semantics = tester.getSemantics(
+          find.descendant(
+            of: find.byType(Card).first,
+            matching: find.byType(MergeSemantics),
+          ),
+        );
+        expect(semantics.hint, contains('Tap to play'));
+          expect(
+            semantics.label,
+            contains(
+              'Very Long Video Title That Wraps Across Two Lines Easily',
+            ),
+          );
+        } finally {
+          semanticsHandle.dispose();
+        }
+      },
+    );
+
+    testWidgets('uses semantic colorScheme tokens for Completed and Paused status', (
+      tester,
+    ) async {
+      final completed = createDummyTask(
+        id: 'c1',
+        title: 'Completed Item',
+        quality: '1080p',
+        status: DownloadStatus.completed,
+      );
+      final paused = createDummyTask(
+        id: 'p1',
+        title: 'Paused Item',
+        quality: '720p',
+        status: DownloadStatus.paused,
+      );
+      final scheme = ColorScheme.fromSeed(seedColor: Colors.teal);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            recentDownloadsProvider.overrideWithValue([completed, paused]),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(colorScheme: scheme, useMaterial3: true),
+            home: const Scaffold(body: RecentDownloadsSection()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      final completedText = tester.widget<Text>(find.text('Completed'));
+      final pausedText = tester.widget<Text>(find.text('Paused'));
+      expect(completedText.style?.color, scheme.primary);
+      expect(pausedText.style?.color, scheme.tertiary);
+    });
   });
 }

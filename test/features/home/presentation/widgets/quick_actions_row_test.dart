@@ -178,5 +178,79 @@ void main() {
       expect(find.text('Facebook'), findsNWidgets(2));
       expect(find.text('Instagram'), findsNWidgets(2));
     });
+
+    testWidgets(
+      'onBatch does not hijack Playlists and onPlaylists fires independently',
+      (tester) async {
+        var batchTapped = 0;
+        var playlistsTapped = 0;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: QuickActionsRow(
+                  onBatch: () => batchTapped++,
+                  onPlaylists: () => playlistsTapped++,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Playlists'));
+        await tester.pump();
+        expect(playlistsTapped, 1);
+        expect(batchTapped, 0);
+
+        await tester.tap(find.text('Batch Download'));
+        await tester.pump();
+        expect(batchTapped, 1);
+        expect(playlistsTapped, 1);
+      },
+    );
+
+    testWidgets(
+      'Playlists opens dialog even when onBatch is supplied without onPlaylists',
+      (tester) async {
+        var batchTapped = 0;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: QuickActionsRow(onBatch: () => batchTapped++),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Playlists'));
+        await tester.pumpAndSettle();
+        expect(batchTapped, 0);
+        expect(find.text('Download Playlist'), findsOneWidget);
+      },
+    );
+
+    testWidgets('platform labels use single-line ellipsis inside Material', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(home: Scaffold(body: QuickActionsRow())),
+        ),
+      );
+
+      final instagramText = tester.widget<Text>(find.text('Instagram'));
+      expect(instagramText.maxLines, 1);
+      expect(instagramText.overflow, TextOverflow.ellipsis);
+      expect(
+        find.ancestor(
+          of: find.text('Instagram'),
+          matching: find.byType(Material),
+        ),
+        findsWidgets,
+      );
+    });
   });
 }

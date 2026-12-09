@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mediagrab/core/constants/app_constants.dart';
+import 'package:mediagrab/core/theme/app_theme.dart';
 import 'package:mediagrab/features/home/presentation/providers/home_provider.dart';
 import 'package:mediagrab/features/home/presentation/screens/home_screen.dart';
 import 'package:mediagrab/features/home/presentation/widgets/quick_actions_row.dart';
@@ -198,6 +200,105 @@ void main() {
         await tester.pump(const Duration(milliseconds: 600));
 
         expect(container.read(urlInputProvider), fbUrl);
+      },
+    );
+
+    testWidgets(
+      'hero headline expands without overlapping UrlInputCard on narrow screen at 1.6x text scale',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              builder:
+                  (context, child) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: const TextScaler.linear(1.6)),
+                    child: child!,
+                  ),
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final headlineRect = tester.getRect(
+          find.textContaining('Download videos'),
+        );
+        final inputRect = tester.getRect(find.byType(UrlInputCard));
+        expect(headlineRect.bottom, lessThanOrEqualTo(inputRect.top));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'info dialog inherits AppTheme.dialogTheme, is scrollable, and uses surface scaffold background',
+      (tester) async {
+        final theme = AppTheme.light();
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(theme: theme, home: const HomeScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(scaffold.backgroundColor, theme.colorScheme.surface);
+
+        await tester.tap(find.byTooltip('About MediaGrab'));
+        await tester.pumpAndSettle();
+
+        final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
+        expect(dialog.scrollable, isTrue);
+        expect(dialog.backgroundColor, isNull);
+        expect(dialog.shape, isNull);
+        expect(dialog.actionsAlignment, MainAxisAlignment.end);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'unfocuses URL input before navigating to /batch-download',
+      (tester) async {
+        final router = GoRouter(
+          initialLocation: '/home',
+          routes: [
+            GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+            GoRoute(
+              path: '/batch-download',
+              builder: (_, _) => const Scaffold(body: Text('Batch Screen')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(child: MaterialApp.router(routerConfig: router)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(TextField));
+        await tester.pump();
+        expect(FocusManager.instance.primaryFocus?.hasFocus, isTrue);
+
+        await tester.ensureVisible(find.text('Batch Download'));
+        await tester.tap(find.text('Batch Download'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Batch Screen'), findsOneWidget);
+        router.pop();
+        await tester.pumpAndSettle();
+
+        final editable = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        expect(editable.widget.focusNode.hasFocus, isFalse);
       },
     );
   });

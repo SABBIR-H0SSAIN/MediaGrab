@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/utils/url_parser.dart';
 import '../providers/home_provider.dart';
 import 'platform_chip.dart';
 import '../../../../shared/widgets/media_link_field.dart';
@@ -69,10 +70,21 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
           );
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not read clipboard'),
+            duration: Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
   void _handleDownload() {
+    FocusManager.instance.primaryFocus?.unfocus();
     final url = ref.read(urlInputProvider);
     if (widget.onDownload != null) {
       widget.onDownload!(url);
@@ -96,9 +108,11 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(urlInputProvider);
+    final rawInput = ref.watch(urlInputProvider);
     final detectedPlatform = ref.watch(detectedPlatformProvider);
     final isValid = ref.watch(isValidUrlProvider);
+    final hasUnsupportedInput =
+        rawInput.trim().isNotEmpty && detectedPlatform == PlatformType.unknown;
 
     final theme = Theme.of(context);
     // Keep controller in sync if provider is updated externally (e.g., Quick Actions or Banner)
@@ -118,6 +132,10 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
             MediaLinkField(
               controller: _controller,
               hintText: 'Paste video link (YouTube, ...)',
+              errorText:
+                  hasUnsupportedInput
+                      ? 'Unsupported link. Paste a YouTube, Facebook, or Instagram URL.'
+                      : null,
               onPaste: _handlePaste,
               onClear: _clearInput,
               onChanged:
@@ -136,34 +154,43 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
                   ),
             ],
             const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: double.infinity,
+                minHeight: 50,
+              ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(15),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors:
-                        theme.brightness == Brightness.dark
-                            ? [
-                              Color.lerp(
-                                theme.colorScheme.primary,
-                                theme.colorScheme.primaryContainer,
-                                .35,
-                              )!,
-                              theme.colorScheme.primaryContainer,
-                            ]
-                            : [
-                              theme.colorScheme.primary,
-                              Color.lerp(
-                                theme.colorScheme.primary,
-                                Colors.black,
-                                .15,
-                              )!,
-                            ],
-                  ),
+                  color:
+                      isValid
+                          ? null
+                          : theme.colorScheme.onSurface.withValues(alpha: 0.12),
+                  gradient:
+                      isValid
+                          ? LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors:
+                                theme.brightness == Brightness.dark
+                                    ? [
+                                      Color.lerp(
+                                        theme.colorScheme.primary,
+                                        theme.colorScheme.primaryContainer,
+                                        .35,
+                                      )!,
+                                      theme.colorScheme.primaryContainer,
+                                    ]
+                                    : [
+                                      theme.colorScheme.primary,
+                                      Color.lerp(
+                                        theme.colorScheme.primary,
+                                        Colors.black,
+                                        .15,
+                                      )!,
+                                    ],
+                          )
+                          : null,
                 ),
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
@@ -173,11 +200,8 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
                         theme.brightness == Brightness.dark
                             ? theme.colorScheme.onPrimaryContainer
                             : theme.colorScheme.onPrimary,
-                    disabledForegroundColor: (theme.brightness ==
-                                Brightness.dark
-                            ? theme.colorScheme.onPrimaryContainer
-                            : theme.colorScheme.onPrimary)
-                        .withValues(alpha: .65),
+                    disabledForegroundColor: theme.colorScheme.onSurface
+                        .withValues(alpha: 0.38),
                     textStyle: const TextStyle(
                       fontFamily: 'Roboto',
                       fontSize: 14,

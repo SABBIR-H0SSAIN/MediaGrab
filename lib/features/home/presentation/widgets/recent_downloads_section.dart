@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../player/presentation/utils/playback_navigation.dart';
 import '../../../../shared/widgets/brand_artwork.dart';
@@ -47,12 +49,12 @@ class RecentDownloadsSection extends ConsumerWidget {
                 const SizedBox(width: 8),
                 TextButton(
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 32),
+                    minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 0,
+                      horizontal: 8,
                       vertical: 4,
                     ),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                   ),
                   onPressed: () {
                     if (onSeeAll != null) {
@@ -130,8 +132,10 @@ class RecentDownloadsSection extends ConsumerWidget {
     WidgetRef ref,
     List<DownloadTask> tasks,
   ) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    final listHeight = math.max(195.0, 105.0 + textScaler.scale(90));
     return SizedBox(
-      height: 195,
+      height: listHeight,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: tasks.length,
@@ -153,6 +157,9 @@ class RecentDownloadsSection extends ConsumerWidget {
   ) {
     final qualityLabel = task.selectedStream.qualityLabel;
     final platform = task.mediaInfo.platform;
+    final isPlayable =
+        task.status == DownloadStatus.completed &&
+        (task.filePath?.isNotEmpty ?? false);
 
     return Card(
       elevation: 0,
@@ -187,87 +194,115 @@ class RecentDownloadsSection extends ConsumerWidget {
             ref.read(downloadsSelectedTabProvider.notifier).state =
                 isCompleted ? 1 : 0;
             context.go(
-              isCompleted ? '/downloads?tab=completed' : '/downloads?tab=active',
+              isCompleted
+                  ? '/downloads?tab=completed'
+                  : '/downloads?tab=active',
             );
           }
         },
-        child: SizedBox(
-          width: 230,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Thumbnail area with badges
-              Stack(
+        child: MergeSemantics(
+          child: Semantics(
+            button: true,
+            hint: isPlayable ? 'Tap to play' : null,
+            child: SizedBox(
+              width: 230,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    height: 105,
-                    width: double.infinity,
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    child:
-                        task.mediaInfo.thumbnailUrl.isNotEmpty
-                            ? CachedNetworkImage(
-                              imageUrl: task.mediaInfo.thumbnailUrl,
-                              fit: BoxFit.cover,
-                              placeholder:
-                                  (_, _) => _buildThumbPlaceholder(theme),
-                              errorWidget:
-                                  (_, _, _) => _buildThumbPlaceholder(theme),
-                            )
-                            : _buildThumbPlaceholder(theme),
-                  ),
-                  // Platform indicator (top-left)
-                  Positioned(
-                    top: 6,
-                    left: 6,
-                    child: _buildPlatformBadge(platform),
-                  ),
-                  // Quality badge (bottom-right)
-                  if (qualityLabel.isNotEmpty)
-                    Positioned(
-                      bottom: 6,
-                      right: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.75),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          qualityLabel,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                  // Thumbnail area with badges
+                  Stack(
+                    children: [
+                      Container(
+                        height: 105,
+                        width: double.infinity,
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        child:
+                            task.mediaInfo.thumbnailUrl.isNotEmpty
+                                ? CachedNetworkImage(
+                                  imageUrl: task.mediaInfo.thumbnailUrl,
+                                  fit: BoxFit.cover,
+                                  placeholder:
+                                      (_, _) => _buildThumbPlaceholder(theme),
+                                  errorWidget:
+                                      (_, _, _) =>
+                                          _buildThumbPlaceholder(theme),
+                                )
+                                : _buildThumbPlaceholder(theme),
+                      ),
+                      // Subtle play indicator for playable completed media
+                      if (isPlayable)
+                        Positioned.fill(
+                          child: Center(
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
                           ),
                         ),
+                      // Platform indicator (top-left)
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: _buildPlatformBadge(platform),
                       ),
+                      // Quality badge (bottom-right)
+                      if (qualityLabel.isNotEmpty)
+                        Positioned(
+                          bottom: 6,
+                          right: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.75),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              qualityLabel,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  // Meta info
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          task.mediaInfo.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        _buildStatusRow(theme, task),
+                      ],
                     ),
+                  ),
                 ],
               ),
-              // Meta info
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      task.mediaInfo.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        height: 1.25,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    _buildStatusRow(theme, task),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -327,12 +362,12 @@ class RecentDownloadsSection extends ConsumerWidget {
     switch (task.status) {
       case DownloadStatus.completed:
         icon = Icons.check_circle_rounded;
-        color = Colors.green;
+        color = theme.colorScheme.primary;
         label = 'Completed';
         break;
       case DownloadStatus.paused:
         icon = Icons.pause_circle_rounded;
-        color = Colors.orange;
+        color = theme.colorScheme.tertiary;
         label = 'Paused';
         break;
       case DownloadStatus.failed:

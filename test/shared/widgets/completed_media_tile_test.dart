@@ -43,4 +43,31 @@ void main() {
       expect(plays, 1);
     },
   );
+
+  testWidgets('falls back safely when thumbnailPath points to a missing file', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CompletedMediaTile(
+            title: 'Missing Thumb Video',
+            thumbnailPath: '/nonexistent/path/thumb.jpg',
+            isAudio: false,
+            platform: 'YouTube',
+            format: '1080p • MP4',
+            size: '12.4 MB',
+            onMenu: IconButton(
+              onPressed: () {},
+              icon: const Icon(Icons.more_vert_rounded),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

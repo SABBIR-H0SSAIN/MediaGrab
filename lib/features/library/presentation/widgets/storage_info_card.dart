@@ -40,100 +40,117 @@ class StorageInfoCard extends ConsumerWidget {
         customFormattedStorage ?? ref.watch(formattedTotalStorageProvider);
     final int totalBytes = ref.watch(totalStorageBytesProvider);
     final int itemCount = customCount ?? ref.watch(totalDownloadsCountProvider);
+    final items = ref.watch(libraryProvider);
 
-    // Calculate clean progress ratio (relative to 128 GB device capacity)
+    int videoBytes = 0;
+    int audioBytes = 0;
+    for (final item in items) {
+      if (item.fileType == FileType.video) {
+        videoBytes += item.fileSize;
+      } else if (item.fileType == FileType.audio) {
+        audioBytes += item.fileSize;
+      }
+    }
+    final int mediaBytes = videoBytes + audioBytes;
+
+    // Relative Video/Audio storage proportion bar (video = primary, audio = track)
     final double progress =
         progressValue ??
-        (totalBytes > 0
-            ? (totalBytes / (128 * 1024 * 1024 * 1024)).clamp(0.01, 1.0)
-            : 0.0);
+        (mediaBytes > 0 ? (videoBytes / mediaBytes).clamp(0.0, 1.0) : 0.0);
+    final Color trackColor =
+        progressValue == null && audioBytes > 0
+            ? colorScheme.tertiary
+            : colorScheme.surfaceContainerHighest;
 
     final String itemLabel = itemCount == 1 ? '1 item' : '$itemCount items';
     final String subtitle = '$formattedStorage used • $itemLabel';
 
-    return InkWell(
-      key: const ValueKey('app_storage_card'),
-      onTap: () {
-        if (onRefresh != null) {
-          onRefresh!();
-        } else {
-          ref.read(libraryProvider.notifier).refresh();
-        }
-        _showStorageBreakdownSheet(
-          context,
-          ref,
-          formattedStorage,
-          totalBytes,
-          itemCount,
-        );
-      },
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colorScheme.outlineVariant, width: .6),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: colorScheme.primaryContainer.withValues(alpha: .14),
-                borderRadius: BorderRadius.circular(12),
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outlineVariant, width: .6),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('app_storage_card'),
+        onTap: () {
+          if (onRefresh != null) {
+            onRefresh!();
+          } else {
+            ref.read(libraryProvider.notifier).refresh();
+          }
+          _showStorageBreakdownSheet(
+            context,
+            ref,
+            formattedStorage,
+            totalBytes,
+            itemCount,
+          );
+        },
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.folder_outlined,
+                  color: colorScheme.primary,
+                  size: 24,
+                ),
               ),
-              child: Icon(
-                Icons.folder_outlined,
-                color: colorScheme.primary,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'App Storage',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 4,
-                      backgroundColor: colorScheme.surfaceContainerHighest,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        colorScheme.primary,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'App Storage',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurface,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 4,
+                        backgroundColor: trackColor,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: colorScheme.onSurfaceVariant,
-              size: 22,
-            ),
-          ],
+              const SizedBox(width: 12),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colorScheme.onSurfaceVariant,
+                size: 22,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -204,13 +221,17 @@ class StorageInfoCard extends ConsumerWidget {
                       color: theme.colorScheme.primary,
                     ),
                     const SizedBox(width: 12),
-                    Text(
-                      'Storage Breakdown',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        'Storage Breakdown',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Text(
                       totalFormatted,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -224,21 +245,21 @@ class StorageInfoCard extends ConsumerWidget {
                 Text(
                   'Media Types',
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.outline,
+                    color: theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 8),
                 _buildBreakdownRow(
                   'Videos',
-                  '$videoCount files',
+                  videoCount == 1 ? '1 file' : '$videoCount files',
                   formatFileSize(videoBytes),
                   theme,
                 ),
                 const SizedBox(height: 6),
                 _buildBreakdownRow(
                   'Audio',
-                  '$audioCount files',
+                  audioCount == 1 ? '1 file' : '$audioCount files',
                   formatFileSize(audioBytes),
                   theme,
                 ),
@@ -246,7 +267,7 @@ class StorageInfoCard extends ConsumerWidget {
                 Text(
                   'Platforms',
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.outline,
+                    color: theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -294,23 +315,39 @@ class StorageInfoCard extends ConsumerWidget {
     ThemeData theme,
   ) {
     return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w500,
+        Flexible(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '($subtitle)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        if (subtitle.isNotEmpty) ...[
-          const SizedBox(width: 6),
-          Text(
-            '($subtitle)',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.outline,
-            ),
-          ),
-        ],
-        const Spacer(),
+        const SizedBox(width: 12),
         Text(
           size,
           style: theme.textTheme.bodyMedium?.copyWith(

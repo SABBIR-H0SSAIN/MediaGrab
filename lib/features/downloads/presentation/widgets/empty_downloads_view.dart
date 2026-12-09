@@ -12,6 +12,7 @@ class EmptyDownloadsView extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final String buttonLabel;
+  final IconData buttonIcon;
   final VoidCallback? onActionPressed;
   final bool showActionButton;
 
@@ -21,6 +22,7 @@ class EmptyDownloadsView extends StatelessWidget {
     this.subtitle = 'Start a download to see the progress here',
     this.icon = Icons.download_outlined,
     this.buttonLabel = 'Paste Link to Download',
+    this.buttonIcon = Icons.link_rounded,
     this.onActionPressed,
     this.showActionButton = true,
   });
@@ -43,10 +45,11 @@ class EmptyDownloadsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32.0),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32.0, vertical: 16.0),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
             _buildBoxIllustration(context),
             const SizedBox(height: 24),
@@ -73,7 +76,7 @@ class EmptyDownloadsView extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: () => _handleAction(context),
                 icon: Icon(
-                  Icons.link_rounded,
+                  buttonIcon,
                   size: 18,
                   color: Theme.of(context).colorScheme.onSurface,
                 ),

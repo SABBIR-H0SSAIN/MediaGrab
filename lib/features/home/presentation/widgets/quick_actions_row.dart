@@ -15,26 +15,19 @@ import '../providers/home_provider.dart';
 class QuickActionsRow extends ConsumerWidget {
   const QuickActionsRow({
     super.key,
-    this.onPaste,
-    this.onPasteLink,
     this.onBatch,
+    this.onPlaylists,
     this.onSupportedSites,
-    this.onHowToUse,
-    this.onSearch,
     this.onBrowse,
   });
 
-  final VoidCallback? onPaste;
-  final VoidCallback? onPasteLink;
   final VoidCallback? onBatch;
+  final VoidCallback? onPlaylists;
   final VoidCallback? onSupportedSites;
-  final VoidCallback? onHowToUse;
-
-  // Backwards compatibility
-  final VoidCallback? onSearch;
   final VoidCallback? onBrowse;
 
   void _showBatchDownloadDialog(BuildContext context, WidgetRef ref) {
+    FocusManager.instance.primaryFocus?.unfocus();
     context.push('/batch-download');
   }
 
@@ -42,11 +35,13 @@ class QuickActionsRow extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final url = await showDialog<String>(
       context: context,
       builder: (_) => const _PlaylistLinkDialog(),
     );
     if (url == null || !context.mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     ref.read(urlInputProvider.notifier).state = url;
     context.push('/media-info?url=${Uri.encodeComponent(url)}');
   }
@@ -183,35 +178,47 @@ class QuickActionsRow extends ConsumerWidget {
     required String label,
     required VoidCallback onTap,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Expanded(
-      child: InkWell(
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                  width: .6,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Ink(
+                  width: 48,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(
+                      color: colorScheme.outlineVariant,
+                      width: .6,
+                    ),
+                  ),
+                  child: Center(child: icon),
                 ),
-              ),
-              child: Center(child: icon),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colorScheme.onSurfaceVariant,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -351,6 +358,7 @@ class QuickActionsRow extends ConsumerWidget {
           title: 'Batch Download',
           subtitle: 'Download multiple links',
           onTap: () {
+            FocusManager.instance.primaryFocus?.unfocus();
             if (onBatch != null) {
               onBatch!();
             } else {
@@ -367,8 +375,9 @@ class QuickActionsRow extends ConsumerWidget {
           title: 'Playlists',
           subtitle: 'Download entire playlists',
           onTap: () {
-            if (onBatch != null) {
-              onBatch!();
+            FocusManager.instance.primaryFocus?.unfocus();
+            if (onPlaylists != null) {
+              onPlaylists!();
             } else {
               _showPlaylistPromptDialog(context, ref);
             }
@@ -427,29 +436,36 @@ class _PlaylistLinkDialogState extends State<_PlaylistLinkDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
       title: const Text('Download Playlist'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Choose videos from a YouTube playlist.'),
-          const SizedBox(height: 20),
-          MediaLinkField(
-            controller: _controller,
-            hintText: 'Paste playlist link',
-            errorText: _error,
-            onSubmitted: (_) => _submit(),
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onClear: () {
-              _controller.clear();
-              setState(() => _error = null);
-            },
-            onPaste: _paste,
-          ),
-        ],
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Choose videos from a YouTube playlist.'),
+            const SizedBox(height: 16),
+            MediaLinkField(
+              controller: _controller,
+              hintText: 'Paste playlist link',
+              errorText: _error,
+              onSubmitted: (_) => _submit(),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onClear: () {
+                _controller.clear();
+                setState(() => _error = null);
+              },
+              onPaste: _paste,
+            ),
+          ],
+        ),
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       actionsAlignment: MainAxisAlignment.end,
       actions: [
         TextButton(

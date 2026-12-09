@@ -425,38 +425,40 @@ class DownloadTile extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildDetailRow('Title', task.mediaInfo.title, theme),
-              const SizedBox(height: 8),
-              _buildDetailRow('Filename', fileName, theme),
-              const SizedBox(height: 8),
-              if (task.filePath != null) ...[
-                _buildDetailRow('Location', task.filePath!, theme),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildDetailRow('Title', task.mediaInfo.title, theme),
                 const SizedBox(height: 8),
-              ],
-              _buildDetailRow(
-                'Quality',
-                '${task.selectedStream.qualityLabel} • ${task.selectedStream.container.toUpperCase()}',
-                theme,
-              ),
-              const SizedBox(height: 8),
-              if (task.totalBytes != null && task.totalBytes! > 0) ...[
+                _buildDetailRow('Filename', fileName, theme),
+                const SizedBox(height: 8),
+                if (task.filePath != null) ...[
+                  _buildDetailRow('Location', task.filePath!, theme),
+                  const SizedBox(height: 8),
+                ],
                 _buildDetailRow(
-                  'Size',
-                  formatFileSize(task.totalBytes!),
+                  'Quality',
+                  '${task.selectedStream.qualityLabel} • ${task.selectedStream.container.toUpperCase()}',
                   theme,
                 ),
                 const SizedBox(height: 8),
+                if (task.totalBytes != null && task.totalBytes! > 0) ...[
+                  _buildDetailRow(
+                    'Size',
+                    formatFileSize(task.totalBytes!),
+                    theme,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                _buildDetailRow(
+                  'Platform',
+                  task.mediaInfo.platform.name.toUpperCase(),
+                  theme,
+                ),
               ],
-              _buildDetailRow(
-                'Platform',
-                task.mediaInfo.platform.name.toUpperCase(),
-                theme,
-              ),
-            ],
+            ),
           ),
           actionsAlignment: MainAxisAlignment.end,
           actions: [
@@ -470,6 +472,76 @@ class DownloadTile extends StatelessWidget {
     );
   }
 
+  void _showErrorDialog(BuildContext context, DownloadTask task) {
+    final theme = Theme.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: theme.colorScheme.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: theme.colorScheme.outlineVariant),
+          ),
+          title: Row(
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                color: theme.colorScheme.error,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Download Failed',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  task.mediaInfo.title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  task.errorMessage ?? 'Download failed',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actionsAlignment: MainAxisAlignment.end,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+            if (onRetry != null)
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  onRetry!(task);
+                },
+                child: const Text('Retry'),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildDetailRow(String label, String value, ThemeData theme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -477,7 +549,7 @@ class DownloadTile extends StatelessWidget {
         Text(
           label,
           style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.outline,
+            color: theme.colorScheme.onSurfaceVariant,
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -549,6 +621,7 @@ class DownloadTile extends StatelessWidget {
       ),
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: InkWell(
+        onTap: isFailed ? () => _showErrorDialog(context, currentTask) : null,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -637,7 +710,7 @@ class DownloadTile extends StatelessWidget {
                                 child: Text(
                                   'Paused',
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.outline,
+                                    color: theme.colorScheme.onSurfaceVariant,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 11,
                                   ),
@@ -657,7 +730,7 @@ class DownloadTile extends StatelessWidget {
                                 child: Text(
                                   'Cancelled',
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.outline,
+                                    color: theme.colorScheme.onSurfaceVariant,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 11,
                                   ),
@@ -721,53 +794,64 @@ class DownloadTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     // Transferred vs Total
-                    Text(
-                      sizeMetric,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    Flexible(
+                      child: Text(
+                        sizeMetric,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                    const Spacer(),
-                    // Speed
-                    if (currentTask.formattedSpeed.isNotEmpty &&
-                        isDownloading) ...[
-                      Text(
-                        currentTask.formattedSpeed,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    // ETA
-                    if (currentTask.formattedEta.isNotEmpty &&
-                        isDownloading) ...[
-                      Text(
-                        currentTask.formattedEta,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    // Percentage
-                    Text(
-                      isMerging
-                          ? 'Merging...'
-                          : isConverting
-                          ? 'Converting...'
-                          : (isPaused
-                              ? 'Paused (${currentTask.formattedProgress})'
-                              : currentTask.formattedProgress),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color:
-                            isPaused
-                                ? theme.colorScheme.outline
-                                : theme.colorScheme.onSurface,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 2,
+                        children: [
+                          // Speed
+                          if (currentTask.formattedSpeed.isNotEmpty &&
+                              isDownloading)
+                            Text(
+                              currentTask.formattedSpeed,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          // ETA
+                          if (currentTask.formattedEta.isNotEmpty &&
+                              isDownloading)
+                            Text(
+                              currentTask.formattedEta,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          // Percentage
+                          Text(
+                            isMerging
+                                ? 'Merging...'
+                                : isConverting
+                                ? 'Converting...'
+                                : (isPaused
+                                    ? 'Paused (${currentTask.formattedProgress})'
+                                    : currentTask.formattedProgress),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color:
+                                  isPaused
+                                      ? theme.colorScheme.onSurfaceVariant
+                                      : theme.colorScheme.onSurface,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -778,6 +862,7 @@ class DownloadTile extends StatelessWidget {
               if (isFailed) ...[
                 const SizedBox(height: 8),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(
                       Icons.error_outline_rounded,
@@ -788,7 +873,7 @@ class DownloadTile extends StatelessWidget {
                     Expanded(
                       child: Text(
                         currentTask.errorMessage ?? 'Download failed',
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.error,
@@ -826,7 +911,7 @@ class DownloadTile extends StatelessWidget {
 
     if (animate) {
       content = content
-          .animate(delay: (50 * index).ms)
+          .animate(delay: (50 * index.clamp(0, 6)).ms)
           .fadeIn(duration: 300.ms, curve: Curves.easeOut)
           .slideY(begin: 0.1, end: 0, duration: 300.ms, curve: Curves.easeOut);
     }

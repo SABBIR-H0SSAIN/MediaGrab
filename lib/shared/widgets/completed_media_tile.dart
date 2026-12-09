@@ -28,25 +28,24 @@ class CompletedMediaTile extends StatelessWidget {
   final EdgeInsetsGeometry margin;
 
   Widget _buildThumbnail(Widget placeholder) {
+    final networkFallback =
+        (thumbnailUrl != null && thumbnailUrl!.isNotEmpty)
+            ? CachedNetworkImage(
+              imageUrl: thumbnailUrl!,
+              fit: BoxFit.cover,
+              placeholder: (_, _) => placeholder,
+              errorWidget: (_, _, _) => placeholder,
+            )
+            : placeholder;
     final localPath = thumbnailPath;
-    if (localPath != null &&
-        localPath.isNotEmpty &&
-        File(localPath).existsSync()) {
+    if (localPath != null && localPath.isNotEmpty) {
       return Image.file(
         File(localPath),
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => placeholder,
+        errorBuilder: (_, _, _) => networkFallback,
       );
     }
-    if (thumbnailUrl != null && thumbnailUrl!.isNotEmpty) {
-      return CachedNetworkImage(
-        imageUrl: thumbnailUrl!,
-        fit: BoxFit.cover,
-        placeholder: (_, _) => placeholder,
-        errorWidget: (_, _, _) => placeholder,
-      );
-    }
-    return placeholder;
+    return networkFallback;
   }
 
   @override

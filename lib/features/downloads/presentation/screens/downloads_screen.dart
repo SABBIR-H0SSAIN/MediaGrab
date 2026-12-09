@@ -16,7 +16,7 @@ import '../widgets/empty_downloads_view.dart';
 
 /// Screen displaying downloads organized into 2 Material 3 tabs:
 /// - Active (with count badge, containing active, paused, queued, and failed downloads)
-/// - Completed (with count badge, containing finished downloads)
+/// - Completed (containing finished downloads)
 class DownloadsScreen extends ConsumerStatefulWidget {
   const DownloadsScreen({super.key, this.initialTab});
 
@@ -286,6 +286,19 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     }
   }
 
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    setState(() {
+      _isSearching = false;
+      _searchQuery = '';
+    });
+  }
+
   Widget? _buildActiveHeader(
     BuildContext context,
     WidgetRef ref,
@@ -298,33 +311,57 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: [
-          Text(
-            '${tasks.length} ${tasks.length == 1 ? 'download' : 'downloads'}',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.outline,
-              fontWeight: FontWeight.w500,
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            Text(
+              '${tasks.length} ${tasks.length == 1 ? 'download' : 'downloads'}',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          const Spacer(),
-          if (hasActive)
-            TextButton.icon(
-              onPressed:
-                  () => ref.read(downloadManagerProvider.notifier).pauseAll(),
-              icon: const Icon(Icons.pause_circle_outline_rounded, size: 16),
-              label: const Text('Pause All'),
-            ),
-          if (hasPaused)
-            TextButton.icon(
-              onPressed:
-                  () => _handleTaskAction(
-                    () => ref.read(downloadManagerProvider.notifier).resumeAll(),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                if (hasActive)
+                  TextButton.icon(
+                    onPressed:
+                        () =>
+                            ref
+                                .read(downloadManagerProvider.notifier)
+                                .pauseAll(),
+                    icon: const Icon(
+                      Icons.pause_circle_outline_rounded,
+                      size: 16,
+                    ),
+                    label: const Text('Pause All'),
                   ),
-              icon: const Icon(Icons.play_circle_outline_rounded, size: 16),
-              label: const Text('Resume All'),
+                if (hasPaused)
+                  TextButton.icon(
+                    onPressed:
+                        () => _handleTaskAction(
+                          () =>
+                              ref
+                                  .read(downloadManagerProvider.notifier)
+                                  .resumeAll(),
+                        ),
+                    icon: const Icon(
+                      Icons.play_circle_outline_rounded,
+                      size: 16,
+                    ),
+                    label: const Text('Resume All'),
+                  ),
+              ],
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -341,11 +378,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(
         children: [
-          Text(
-            '${tasks.length} ${tasks.length == 1 ? 'file' : 'files'}',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.outline,
-              fontWeight: FontWeight.w500,
+          Flexible(
+            child: Text(
+              '${tasks.length} ${tasks.length == 1 ? 'file' : 'files'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
           const Spacer(),
@@ -512,42 +553,47 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     final notifier = ref.read(downloadManagerProvider.notifier);
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 80,
-        title:
-            _isSearching
-                ? TextField(
-                  controller: _searchController,
-                  autofocus: true,
-                  style: const TextStyle(fontSize: 16),
-                  decoration: InputDecoration(
-                    hintText: 'Search downloads...',
-                    hintStyle: TextStyle(color: theme.colorScheme.outline),
-                    border: InputBorder.none,
-                    suffixIcon:
-                        _searchQuery.isNotEmpty
-                            ? IconButton(
-                              icon: const Icon(Icons.clear, size: 18),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                            : null,
+    return PopScope(
+      canPop: !_isSearching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isSearching) {
+          _closeSearch();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 80,
+          title:
+              _isSearching
+                  ? TextField(
+                    controller: _searchController,
+                    autofocus: true,
+                    style: const TextStyle(fontSize: 16),
+                    decoration: InputDecoration(
+                      hintText: 'Search downloads...',
+                      hintStyle: TextStyle(color: theme.colorScheme.outline),
+                      border: InputBorder.none,
+                      suffixIcon:
+                          _searchQuery.isNotEmpty
+                              ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                tooltip: 'Clear search',
+                                onPressed: _clearSearch,
+                              )
+                              : null,
+                    ),
+                    onChanged: (val) {
+                      setState(() => _searchQuery = val.trim());
+                    },
+                  )
+                  : const Text(
+                    'Downloads',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                    ),
                   ),
-                  onChanged: (val) {
-                    setState(() => _searchQuery = val.trim());
-                  },
-                )
-                : const Text(
-                  'Downloads',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                  ),
-                ),
         centerTitle: false,
         actions: _buildAppBarActions(context, ref, activeTasks, completedTasks),
         bottom: TabBar(
@@ -605,6 +651,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                   _searchQuery.isNotEmpty
                       ? Icons.search_off_rounded
                       : Icons.file_download_rounded,
+              buttonLabel:
+                  _searchQuery.isNotEmpty
+                      ? 'Clear Search'
+                      : 'Paste Link to Download',
+              buttonIcon:
+                  _searchQuery.isNotEmpty
+                      ? Icons.clear_rounded
+                      : Icons.link_rounded,
+              onActionPressed: _searchQuery.isNotEmpty ? _clearSearch : null,
             ),
             onPause: (t) => notifier.pauseDownload(t.id),
             onResume:
@@ -637,7 +692,13 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                   _searchQuery.isNotEmpty
                       ? Icons.search_off_rounded
                       : Icons.check_circle_outline_rounded,
-              buttonLabel: 'Explore Media',
+              buttonLabel:
+                  _searchQuery.isNotEmpty ? 'Clear Search' : 'Explore Media',
+              buttonIcon:
+                  _searchQuery.isNotEmpty
+                      ? Icons.clear_rounded
+                      : Icons.link_rounded,
+              onActionPressed: _searchQuery.isNotEmpty ? _clearSearch : null,
             ),
             onPause: (t) => notifier.pauseDownload(t.id),
             onResume:
@@ -654,6 +715,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
           ),
         ],
       ),
+    ),
     );
   }
 }

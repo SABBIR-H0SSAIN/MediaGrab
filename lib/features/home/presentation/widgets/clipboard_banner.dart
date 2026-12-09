@@ -45,6 +45,7 @@ class _ClipboardBannerState extends ConsumerState<ClipboardBanner>
   }
 
   void _handleExtract(String url) {
+    FocusManager.instance.primaryFocus?.unfocus();
     ref.read(urlInputProvider.notifier).state = url;
     ref.read(clipboardBannerProvider.notifier).consume();
 
@@ -102,63 +103,69 @@ class _ClipboardBannerState extends ConsumerState<ClipboardBanner>
               ],
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.content_paste_go_rounded,
-                    color: theme.colorScheme.primary,
-                    size: 19,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final infoRow = Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.15,
+                        ),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.content_paste_go_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 19,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Flexible(
-                            child: Text(
-                              'Copied link detected',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                                color: titleColor,
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Copied link detected',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: titleColor,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                              if (platform != PlatformType.unknown)
+                                PlatformChip(platform: platform, compact: true),
+                            ],
                           ),
-                          if (platform != PlatformType.unknown) ...[
-                            const SizedBox(width: 6),
-                            PlatformChip(platform: platform, compact: true),
-                          ],
+                          const SizedBox(height: 2),
+                          Text(
+                            snippet,
+                            style: TextStyle(fontSize: 12, color: snippetColor),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        snippet,
-                        style: TextStyle(fontSize: 12, color: snippetColor),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
+                    ),
+                  ],
+                );
+
+                final extractButton = FilledButton(
                   onPressed: () => _handleExtract(detectedUrl),
                   style: FilledButton.styleFrom(
                     backgroundColor: theme.colorScheme.primary,
                     foregroundColor: theme.colorScheme.onPrimary,
-                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -171,21 +178,57 @@ class _ClipboardBannerState extends ConsumerState<ClipboardBanner>
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
-                const SizedBox(width: 2),
-                IconButton(
+                );
+
+                final dismissButton = IconButton(
                   icon: Icon(
                     Icons.close_rounded,
-                    size: 18,
+                    size: 20,
                     color: snippetColor,
                   ),
                   tooltip: 'Dismiss',
-                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
                   onPressed: () {
                     ref.read(clipboardBannerProvider.notifier).dismiss();
                   },
-                ),
-              ],
+                );
+
+                final useStackedLayout =
+                    constraints.maxWidth < 380 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 18;
+                if (useStackedLayout) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      infoRow,
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [extractButton, dismissButton],
+                        ),
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: infoRow),
+                    const SizedBox(width: 8),
+                    extractButton,
+                    const SizedBox(width: 2),
+                    dismissButton,
+                  ],
+                );
+              },
             ),
           ),
         )
