@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -53,6 +54,7 @@ class PlaybackService : MediaSessionService() {
     private val binder = LocalBinder()
     private lateinit var player: ExoPlayer
     private lateinit var bookmarks: PlaybackBookmarks
+    private lateinit var audioManager: AudioManager
     private var lastBookmarkWrite = 0L
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -66,7 +68,6 @@ class PlaybackService : MediaSessionService() {
     private var visible = true
     private var inPip = false
     private var audioOnly = false
-    private var userVolume = 1f
     private var videoWidth = 0
     private var videoHeight = 0
     private var output: Surface? = null
@@ -89,6 +90,14 @@ class PlaybackService : MediaSessionService() {
             }
         }
     }
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "android.media.VOLUME_CHANGED_ACTION" &&
+                intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == AudioManager.STREAM_MUSIC) {
+                emit()
+            }
+        }
+    }
     private val ticker = object : Runnable {
         override fun run() {
             if (stopped) return
@@ -102,6 +111,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         bookmarks = PlaybackBookmarks(getSharedPreferences("mediagrab_playback_history_v1", MODE_PRIVATE))
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this)
             .setChannelId("mediagrab_playback")
@@ -179,6 +189,7 @@ class PlaybackService : MediaSessionService() {
             })
         }
         ContextCompat.registerReceiver(this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_EXPORTED)
         handler.post(ticker)
     }
 
@@ -245,7 +256,7 @@ class PlaybackService : MediaSessionService() {
         readiness.reset()
         player.pause()
         player.clearMediaItems()
-        userVolume = 1f; audioOnly = false; error = null
+        audioOnly = false; error = null
         queue = incoming; failedItems.clear(); lastIndex = -1; videoWidth = 0; videoHeight = 0
         prefs = arguments["preferences"] as? Map<String, Any?> ?: emptyMap()
         defaultSpeed = ((if (flag("rememberSpeed")) prefs["lastSpeed"] else prefs["defaultSpeed"]) as? Number)?.toFloat() ?: 1f
@@ -300,7 +311,7 @@ class PlaybackService : MediaSessionService() {
                 player.setPlaybackSpeed(speed)
                 if (arguments["temporary"] != true && flag("rememberSpeed")) defaultSpeed = speed
             }
-            "volume" -> { userVolume = (arguments["volume"] as Number).toFloat().coerceIn(0f, 1f); applyVolume() }
+            "volume" -> setSystemVolume((arguments["volume"] as Number).toFloat())
             "loop" -> player.repeatMode = if (arguments["loop"] == true) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             "next" -> if (player.hasNextMediaItem()) { restoreHeldSpeed(); savePosition(); error = null; player.seekToNextMediaItem(); player.prepare() }
             "previous" -> if (player.hasPreviousMediaItem()) { restoreHeldSpeed(); savePosition(); error = null; player.seekToPreviousMediaItem(); player.prepare() }
@@ -353,11 +364,26 @@ class PlaybackService : MediaSessionService() {
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !render).build()
         if (render && output?.isValid == true) player.setVideoSurface(output) else player.clearVideoSurface()
     }
-    private fun applyVolume() { player.volume = userVolume * timer.gain(flag("fadeOut", false)) }
+    private fun systemVolume(): Float {
+        if (!::audioManager.isInitialized) return 1f
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return 1f
+        return (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max).coerceIn(0f, 1f)
+    }
+    private fun setSystemVolume(fraction: Float) {
+        if (!::audioManager.isInitialized) return
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return
+        val target = Math.round(fraction.coerceIn(0f, 1f) * max).coerceIn(0, max)
+        if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != target) {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+    }
+    private fun applyVolume() { player.volume = timer.gain(flag("fadeOut", false)) }
     private fun evaluateTimer() {
         if (timer.expired()) {
             // pause() clears playWhenReady so audio-focus gain cannot restart it.
-            player.pause(); timer.clear(); player.volume = userVolume; emit()
+            player.pause(); timer.clear(); player.volume = 1f; emit()
         } else if (timer.active()) applyVolume()
     }
     private fun savePosition() {
@@ -374,7 +400,7 @@ class PlaybackService : MediaSessionService() {
         "generation" to generation, "initialized" to (error == null && readiness.initialized),
         "playing" to (error == null && readiness.showPause(player.playWhenReady, player.playbackState)), "playRequested" to player.playWhenReady, "loading" to (player.playbackState == Player.STATE_BUFFERING),
         "position" to player.currentPosition.coerceAtLeast(0), "duration" to duration(),
-        "speed" to player.playbackParameters.speed.toDouble(), "volume" to userVolume.toDouble(),
+        "speed" to player.playbackParameters.speed.toDouble(), "volume" to systemVolume().toDouble(),
         "loop" to (player.repeatMode == Player.REPEAT_MODE_ONE),
         "audioOnly" to (audioOnly || queue.getOrNull(player.currentMediaItemIndex)?.get("isAudio") == true),
         "width" to videoWidth, "height" to videoHeight, "pip" to inPip,
@@ -447,6 +473,7 @@ class PlaybackService : MediaSessionService() {
         stopped = true
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver(screenReceiver)
+        unregisterReceiver(volumeReceiver)
         artworkWorker.shutdownNow()
         session?.let { removeSession(it); it.release() }; session = null
         player.release(); listener = null; output = null

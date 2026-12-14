@@ -57,6 +57,9 @@ class AndroidPlaybackBackend implements PlaybackBackend {
   Future<double> readBrightness() async =>
       (await channel.invokeMethod<double>('getBrightness') ?? .5).clamp(0, 1);
 
+  Future<double> readVolume() async =>
+      (await channel.invokeMethod<double>('getVolume') ?? 1.0).clamp(0, 1);
+
   @override
   Widget buildVideo(PlaybackState state) {
     if (state.textureId == null) return const SizedBox();

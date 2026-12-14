@@ -81,100 +81,120 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
               ? const SizedBox(width: double.infinity)
               : Material(
                 key: const Key('playback_mini_player'),
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => restorePlayback(context, ref),
-                  onVerticalDragStart: (_) => _drag = 0,
-                  onVerticalDragUpdate: (d) => _drag += d.delta.dy,
-                  onVerticalDragEnd: (_) {
-                    if (_drag < -48) restorePlayback(context, ref);
-                  },
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        height: 64,
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              key: _preview,
-                              width: 96,
-                              child: PlaybackSurface(state: state),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    state.item!.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: scheme.onSurface,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  if (state.error != null)
-                                    Text(
-                                      'Playback unavailable',
-                                      style: TextStyle(
-                                        color: scheme.onSurfaceVariant,
-                                        fontSize: 11,
+                color: scheme.surfaceContainerHigh,
+                shape: Border(
+                  top: BorderSide(
+                    color: scheme.outlineVariant.withValues(alpha: 0.4),
+                    width: 0.5,
+                  ),
+                ),
+                child: Semantics(
+                  button: true,
+                  label: 'Expand player for ${state.item!.title}',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onVerticalDragStart: (_) => _drag = 0,
+                    onVerticalDragUpdate: (d) => _drag += d.delta.dy,
+                    onVerticalDragEnd: (_) {
+                      if (_drag < -48) restorePlayback(context, ref);
+                    },
+                    child: InkWell(
+                      onTap: () => restorePlayback(context, ref),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 64),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  key: _preview,
+                                  width: 96,
+                                  height: 64,
+                                  child: PlaybackSurface(state: state),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        state.item!.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: scheme.onSurface,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              key: const Key('mini_player_play_pause'),
-                              tooltip: state.playing ? 'Pause' : 'Play',
-                              icon: Icon(
-                                state.playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 24,
-                                color: scheme.onSurface,
-                              ),
-                              onPressed:
-                                  () => unawaited(
-                                    ref
-                                        .read(playbackProvider.notifier)
-                                        .togglePlay(),
+                                      if (state.error != null)
+                                        Text(
+                                          'Playback unavailable',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: scheme.onSurfaceVariant,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                            ),
-                            IconButton(
-                              key: const Key('mini_player_close'),
-                              tooltip: 'Close player',
-                              icon: Icon(
-                                Icons.close_rounded,
-                                size: 22,
-                                color: scheme.onSurface,
-                              ),
-                              onPressed:
-                                  () => unawaited(
-                                    ref.read(playbackProvider.notifier).close(),
+                                ),
+                                IconButton(
+                                  key: const Key('mini_player_play_pause'),
+                                  tooltip: state.playing ? 'Pause' : 'Play',
+                                  icon: Icon(
+                                    state.playing
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    size: 24,
+                                    color: scheme.onSurface,
                                   ),
+                                  onPressed:
+                                      () => unawaited(
+                                        ref
+                                            .read(playbackProvider.notifier)
+                                            .togglePlay(),
+                                      ),
+                                ),
+                                IconButton(
+                                  key: const Key('mini_player_close'),
+                                  tooltip: 'Close player',
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 22,
+                                    color: scheme.onSurface,
+                                  ),
+                                  onPressed:
+                                      () => unawaited(
+                                        ref
+                                            .read(playbackProvider.notifier)
+                                            .close(),
+                                      ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          Consumer(
+                            builder:
+                                (context, ref, _) => LinearProgressIndicator(
+                                  value: ref.watch(
+                                    playbackProvider.select((s) => s.progress),
+                                  ),
+                                  minHeight: 2,
+                                  color: playbackRed,
+                                  backgroundColor:
+                                      Theme.of(
+                                        context,
+                                      ).colorScheme.outlineVariant,
+                                ),
+                          ),
+                        ],
                       ),
-                      Consumer(
-                        builder:
-                            (context, ref, _) => LinearProgressIndicator(
-                              value: ref.watch(
-                                playbackProvider.select((s) => s.progress),
-                              ),
-                              minHeight: 2,
-                              color: playbackRed,
-                              backgroundColor:
-                                  Theme.of(context).colorScheme.outlineVariant,
-                            ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),

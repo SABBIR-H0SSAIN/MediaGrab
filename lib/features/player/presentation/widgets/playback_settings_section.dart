@@ -165,7 +165,9 @@ class _Preferences extends ConsumerWidget {
         toggle('audioOnly', 'Allow audio-only mode', p.audioOnly),
         ListTile(
           title: const Text('Default playback speed'),
-          subtitle: Text('${p.defaultSpeed}x'),
+          subtitle: Text(
+            p.defaultSpeed == 1 ? 'Normal' : '${p.defaultSpeed}x',
+          ),
           onTap:
               () => _choose(
                 context,
@@ -185,6 +187,7 @@ class _Preferences extends ConsumerWidget {
         heading('Controls'),
         toggle('doubleTapSeek', 'Double-tap seeking', p.doubleTapSeek),
         ListTile(
+          enabled: p.doubleTapSeek,
           title: const Text('Seek increment'),
           subtitle: Text('${p.seekSeconds} seconds'),
           onTap:

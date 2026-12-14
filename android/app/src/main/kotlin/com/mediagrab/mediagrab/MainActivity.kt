@@ -2,6 +2,7 @@ package com.mediagrab.mediagrab
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.media.AudioManager
 import androidx.media3.common.util.UnstableApi
 import com.mediagrab.mediagrab.playback.PlaybackBridge
 import io.flutter.embedding.android.FlutterActivity
@@ -12,6 +13,7 @@ class MainActivity : FlutterActivity() {
     private var playback: PlaybackBridge? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         playback = PlaybackBridge(this, flutterEngine)
         if (intent?.getBooleanExtra("openPlayback", false) == true) playback?.requestRestore()
     }

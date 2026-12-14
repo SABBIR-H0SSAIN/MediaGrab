@@ -134,6 +134,7 @@ class PlaybackManager extends StateNotifier<PlaybackState>
       items: queue.items,
       index: queue.index,
       generation: generation,
+      volume: state.volume,
       loading: true,
       fullPlayer: true,
     );
@@ -266,6 +267,17 @@ class PlaybackManager extends StateNotifier<PlaybackState>
           : .5;
     } catch (_) {
       return .5;
+    }
+  }
+
+  Future<double> readVolume() async {
+    try {
+      final current = backend;
+      return current is AndroidPlaybackBackend
+          ? await current.readVolume()
+          : state.volume;
+    } catch (_) {
+      return state.volume;
     }
   }
 

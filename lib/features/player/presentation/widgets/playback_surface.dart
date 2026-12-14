@@ -35,25 +35,29 @@ class PlaybackSurface extends ConsumerWidget {
         (state.pip && !forPip)) {
       return ColoredBox(
         color: Colors.black,
-        child: Center(
-          child:
-              artwork != null
-                  ? Image.file(
-                    File(artwork),
-                    fit: BoxFit.contain,
-                    cacheWidth: 640,
-                    errorBuilder:
-                        (_, __, ___) => const Icon(
-                          Icons.music_note_rounded,
-                          size: 64,
-                          color: Colors.white54,
-                        ),
-                  )
-                  : const Icon(
-                    Icons.music_note_rounded,
-                    size: 64,
-                    color: Colors.white54,
-                  ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final iconSize = (constraints.biggest.shortestSide * 0.45).clamp(
+              24.0,
+              64.0,
+            );
+            Widget placeholder() => Icon(
+              Icons.music_note_rounded,
+              size: iconSize,
+              color: Colors.white54,
+            );
+            return Center(
+              child:
+                  artwork != null
+                      ? Image.file(
+                        File(artwork),
+                        fit: BoxFit.contain,
+                        cacheWidth: 640,
+                        errorBuilder: (_, __, ___) => placeholder(),
+                      )
+                      : placeholder(),
+            );
+          },
         ),
       );
     }

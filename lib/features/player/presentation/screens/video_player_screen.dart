@@ -87,7 +87,14 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
       _fullscreen = false,
       _locked = false,
       _sheet = false;
-  double _scrubMs = 0, _brightness = .5, _restoreVolume = 1;
+  final ValueNotifier<double?> _scrubMsNotifier = ValueNotifier<double?>(null);
+  double? _optimisticSeekMs;
+  int? _optimisticSeekStartPosMs;
+  DateTime? _optimisticSeekUntil;
+  Timer? _scrubSeekTimer;
+  DateTime? _lastScrubSeekAt;
+  double? _pendingThrottleSeekMs;
+  double _brightness = .5, _restoreVolume = 1;
   int _skipDirection = 0, _skipSeconds = 0;
   Timer? _hideTimer, _skipTimer, _orientationTimer;
   VideoFitMode _fit = VideoFitMode.fit;
@@ -123,6 +130,17 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _owner = ref.read(playbackProvider.notifier);
+    final initialVolume = playback.volume;
+    _panVolume = initialVolume;
+    if (initialVolume > 0) _restoreVolume = initialVolume;
+    unawaited(
+      manager.readVolume().then((value) {
+        if (mounted && _panStart == null) {
+          _panVolume = value;
+          if (value > 0) _restoreVolume = value;
+        }
+      }),
+    );
     unawaited(
       manager.readBrightness().then((value) {
         if (mounted && _panStart == null) _brightness = value;
@@ -184,6 +202,8 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
 
   void _skip(int direction) {
     if (_locked || _holding || _scrubbing) return;
+    _clearOptimisticSeek();
+    unawaited(HapticFeedback.selectionClick());
     final seconds = manager.skip(direction);
     _skipTimer?.cancel();
     setState(() {
@@ -247,6 +267,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
       return;
     }
     _hideTimer?.cancel();
+    unawaited(HapticFeedback.selectionClick());
     setState(() {
       _clearSeekFeedback();
       _holding = true;
@@ -266,6 +287,10 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
 
   void _cancelInteraction() {
     _holdEnd();
+    _scrubSeekTimer?.cancel();
+    _pendingThrottleSeekMs = null;
+    _lastScrubSeekAt = null;
+    _scrubMsNotifier.value = null;
     _panStart = null;
     _burstPointer = null;
     _burstTapStart = null;
@@ -384,6 +409,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
   Future<void> _back() async {
     if (_minimizing) return;
     if (_locked) {
+      unawaited(HapticFeedback.selectionClick());
       setState(() {
         _locked = false;
         _controls = true;
@@ -569,47 +595,18 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     if (!mounted || selection == null) return;
     var minutes = selection;
     if (minutes == -1) {
-      final input = TextEditingController(
-        text:
-            '${preferences.rememberTimer ? preferences.lastTimerMinutes : 30}',
-      );
       minutes =
           await showDialog<int>(
             context: context,
             builder:
-                (context) => AlertDialog(
-                  title: const Text('Custom sleep timer'),
-                  content: TextField(
-                    controller: input,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: 'Minutes (1–1440)',
-                    ),
-                  ),
-                  actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        final value = int.tryParse(input.text);
-                        if (value != null && value >= 1 && value <= 1440) {
-                          Navigator.pop(context, value);
-                        }
-                      },
-                      child: const Text('Start'),
-                    ),
-                  ],
+                (_) => _CustomSleepTimerDialog(
+                  initialMinutes:
+                      preferences.rememberTimer
+                          ? preferences.lastTimerMinutes
+                          : 30,
                 ),
           ) ??
           -1;
-      // The route may still animate with its text field mounted.
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      input.dispose();
     }
     if (!mounted || minutes < 0) return;
     await manager.setTimer(minutes);
@@ -618,6 +615,30 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     await settings.setPlayback(
       ref.read(settingsProvider).playback.update('lastTimerMinutes', minutes),
     );
+  }
+
+  Future<void> _enterPip() async {
+    final entered = await manager.enterPip();
+    if (!entered && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Picture-in-picture is unavailable or disabled in Android settings.',
+          ),
+        ),
+      );
+    }
+  }
+
+  void _toggleMute() {
+    final current = playback;
+    if (current.volume > 0) {
+      _restoreVolume = current.volume;
+      unawaited(manager.setVolume(0));
+    } else {
+      final restore = _restoreVolume > 0 ? _restoreVolume : 0.5;
+      unawaited(manager.setVolume(restore));
+    }
   }
 
   Future<void> _settings() async {
@@ -705,22 +726,14 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
       case 'timer':
         await _timer();
       case 'lock':
+        unawaited(HapticFeedback.selectionClick());
         setState(() {
           _locked = true;
           _controls = false;
         });
         _hideTimer?.cancel();
       case 'pip':
-        final entered = await manager.enterPip();
-        if (!entered && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Picture-in-picture is unavailable or disabled in Android settings.',
-              ),
-            ),
-          );
-        }
+        await _enterPip();
       case 'stop':
         await manager.close();
         if (mounted) await _back();
@@ -785,14 +798,17 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
         0,
         120000,
       );
-      setState(() {
-        _scrubbing = true;
-        _scrubMs =
-            (_panPosition.inMilliseconds + _panDelta.dx / width * maxSeek)
-                .clamp(0, playback.duration.inMilliseconds)
-                .toDouble();
-        _gestureLabel = null;
-      });
+      final targetMs =
+          (_panPosition.inMilliseconds + _panDelta.dx / width * maxSeek)
+              .clamp(0, playback.duration.inMilliseconds)
+              .toDouble();
+      _scrubMsNotifier.value = targetMs;
+      if (!_scrubbing || _gestureLabel != null) {
+        setState(() {
+          _scrubbing = true;
+          _gestureLabel = null;
+        });
+      }
     } else if (_panAxis == 'vertical') {
       final right = _gestureSide > 0;
       final adjust = -(_panDelta.dy - previous.dy) / 250;
@@ -821,7 +837,13 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     if (_locked || _panStart == null) return;
     final right = _gestureSide > 0;
     if (_panAxis == 'seek' && _scrubbing) {
-      unawaited(manager.seek(Duration(milliseconds: _scrubMs.round())));
+      final targetMs =
+          _scrubMsNotifier.value ?? playback.position.inMilliseconds.toDouble();
+      _panStart = null;
+      _panAxis = null;
+      _gestureLabel = null;
+      _commitScrubSeek(targetMs);
+      return;
     } else if (_panAxis == 'vertical' &&
         (_panDelta.dy >
                 (MediaQuery.sizeOf(context).height * .16).clamp(48, 160) ||
@@ -885,7 +907,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
         children: [
           _button(
             Icons.keyboard_arrow_down_rounded,
-            'Back',
+            'Minimize player',
             () => unawaited(_minimizeDirect()),
             key: const Key('video_player_back_button'),
           ),
@@ -906,7 +928,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
             _button(
               Icons.picture_in_picture_alt_outlined,
               'Picture-in-picture',
-              () => unawaited(manager.enterPip()),
+              () => unawaited(_enterPip()),
             ),
           _button(
             Icons.settings_outlined,
@@ -941,7 +963,11 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                 : state.playing
                 ? Icons.pause_rounded
                 : Icons.play_arrow_rounded,
-            state.playing ? 'Pause' : 'Play',
+            state.finished
+                ? 'Replay'
+                : state.playing
+                ? 'Pause'
+                : 'Play',
             () {
               unawaited(manager.togglePlay());
               _touch();
@@ -973,162 +999,360 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     ),
   );
 
+  static const double _scrubTrackInset = 10.0;
+  static const Duration _scrubThrottleInterval = Duration(milliseconds: 150);
+  static const Duration _optimisticSeekWindow = Duration(milliseconds: 1000);
+
+  void _clearOptimisticSeek() {
+    _optimisticSeekMs = null;
+    _optimisticSeekStartPosMs = null;
+    _optimisticSeekUntil = null;
+  }
+
+  double _scrubPositionForDx(double dx, double width, double durationMs) {
+    final usable = (width - _scrubTrackInset * 2).clamp(1.0, double.infinity);
+    final fraction = ((dx - _scrubTrackInset) / usable).clamp(0.0, 1.0);
+    return fraction * durationMs;
+  }
+
+  void _scheduleThrottledScrubSeek(double ms) {
+    final now = DateTime.now();
+    final last = _lastScrubSeekAt;
+    if (last == null || now.difference(last) >= _scrubThrottleInterval) {
+      _lastScrubSeekAt = now;
+      _pendingThrottleSeekMs = null;
+      _scrubSeekTimer?.cancel();
+      unawaited(manager.seek(Duration(milliseconds: ms.round())));
+      return;
+    }
+    _pendingThrottleSeekMs = ms;
+    if (_scrubSeekTimer?.isActive == true) return;
+    final remaining = _scrubThrottleInterval - now.difference(last);
+    _scrubSeekTimer = Timer(remaining, () {
+      final pending = _pendingThrottleSeekMs;
+      _pendingThrottleSeekMs = null;
+      if (!mounted || !_scrubbing || pending == null) return;
+      _lastScrubSeekAt = DateTime.now();
+      unawaited(manager.seek(Duration(milliseconds: pending.round())));
+    });
+  }
+
+  void _commitScrubSeek(double targetMs) {
+    _scrubSeekTimer?.cancel();
+    _pendingThrottleSeekMs = null;
+    _lastScrubSeekAt = null;
+    final durationMs = playback.duration.inMilliseconds.toDouble();
+    final clamped = durationMs > 0 ? targetMs.clamp(0.0, durationMs) : 0.0;
+    _optimisticSeekMs = clamped;
+    _optimisticSeekStartPosMs = playback.position.inMilliseconds;
+    _optimisticSeekUntil = DateTime.now().add(_optimisticSeekWindow);
+    _scrubMsNotifier.value = null;
+    unawaited(manager.seek(Duration(milliseconds: clamped.round())));
+    if (_scrubbing || !_controls) {
+      setState(() {
+        _scrubbing = false;
+        _controls = true;
+      });
+    } else {
+      setState(() {});
+    }
+    _armHide();
+  }
+
+  Duration _resolveDisplayedPosition(PlaybackState state, double? scrubMs) {
+    if (scrubMs != null) {
+      return Duration(milliseconds: scrubMs.round());
+    }
+    if (_skipSeconds > 0) {
+      return manager.seekBurst.target ?? state.position;
+    }
+    final optimistic = _optimisticSeekMs;
+    final until = _optimisticSeekUntil;
+    if (optimistic != null && until != null) {
+      final posMs = state.position.inMilliseconds;
+      final caughtUp =
+          (posMs - optimistic).abs() <= 400 &&
+          posMs != _optimisticSeekStartPosMs;
+      if (caughtUp || DateTime.now().isAfter(until)) {
+        _clearOptimisticSeek();
+        return state.position;
+      }
+      return Duration(milliseconds: optimistic.round());
+    }
+    return state.position;
+  }
+
   Widget _bottom(PlaybackState state) {
     final durationMs = state.duration.inMilliseconds.toDouble();
-    final position =
-        _scrubbing
-            ? Duration(milliseconds: _scrubMs.round())
-            : _skipSeconds > 0
-            ? manager.seekBurst.target ?? state.position
-            : state.position;
+    final overlayColor = playbackRed.withValues(alpha: 0.2);
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 12, 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_scrubbing)
-              Align(
-                alignment: Alignment.center,
-                child: _pill(
-                  Text(
-                    playbackTime(position),
-                    key: const Key('seek_preview_timestamp'),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
+        child: ValueListenableBuilder<double?>(
+          valueListenable: _scrubMsNotifier,
+          builder: (context, scrubMs, _) {
+            final isScrubbing = _scrubbing || scrubMs != null;
+            final position = _resolveDisplayedPosition(state, scrubMs);
+            final progress =
+                durationMs > 0
+                    ? (position.inMilliseconds / durationMs).clamp(0.0, 1.0)
+                    : 0.0;
+            final stepMs = (preferences.seekSeconds * 1000).clamp(
+              1000,
+              durationMs > 0 ? durationMs.round() : 10000,
+            );
+            final increasedPos = Duration(
+              milliseconds: (position.inMilliseconds + stepMs).clamp(
+                0,
+                state.duration.inMilliseconds,
+              ),
+            );
+            final decreasedPos = Duration(
+              milliseconds: (position.inMilliseconds - stepMs).clamp(
+                0,
+                state.duration.inMilliseconds,
+              ),
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isScrubbing)
+                  Align(
+                    alignment: Alignment.center,
+                    child: _pill(
+                      Text(
+                        playbackTime(position),
+                        key: const Key('seek_preview_timestamp'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: isScrubbing ? 6.0 : 4.0,
+                    thumbShape: RoundSliderThumbShape(
+                      enabledThumbRadius: isScrubbing ? 10 : 7,
+                    ),
+                    activeTrackColor: playbackRed,
+                    inactiveTrackColor: Colors.white38,
+                    thumbColor: playbackRed,
+                    overlayColor: overlayColor,
+                  ),
+                  child: Semantics(
+                    slider: true,
+                    label: 'Seek bar',
+                    value: playbackTime(position),
+                    increasedValue: playbackTime(increasedPos),
+                    decreasedValue: playbackTime(decreasedPos),
+                    onIncrease:
+                        durationMs > 0
+                            ? () => _commitScrubSeek(
+                              increasedPos.inMilliseconds.toDouble(),
+                            )
+                            : null,
+                    onDecrease:
+                        durationMs > 0
+                            ? () => _commitScrubSeek(
+                              decreasedPos.inMilliseconds.toDouble(),
+                            )
+                            : null,
+                    child: SizedBox(
+                      key: const Key('video_player_scrub_slider'),
+                      height: 56,
+                      width: double.infinity,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth;
+                          return GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            dragStartBehavior: DragStartBehavior.down,
+                            onPanDown:
+                                durationMs > 0
+                                    ? (details) {
+                                      _hideTimer?.cancel();
+                                      _clearSeekFeedback();
+                                      _clearOptimisticSeek();
+                                      _scrubSeekTimer?.cancel();
+                                      _pendingThrottleSeekMs = null;
+                                      final ms = _scrubPositionForDx(
+                                        details.localPosition.dx,
+                                        width,
+                                        durationMs,
+                                      );
+                                      _scrubMsNotifier.value = ms;
+                                      if (!_scrubbing) {
+                                        setState(() => _scrubbing = true);
+                                      }
+                                      unawaited(
+                                        HapticFeedback.selectionClick(),
+                                      );
+                                    }
+                                    : null,
+                            onPanStart:
+                                durationMs > 0
+                                    ? (details) {
+                                      final ms = _scrubPositionForDx(
+                                        details.localPosition.dx,
+                                        width,
+                                        durationMs,
+                                      );
+                                      _scrubMsNotifier.value = ms;
+                                      if (!_scrubbing) {
+                                        setState(() => _scrubbing = true);
+                                      }
+                                    }
+                                    : null,
+                            onPanUpdate:
+                                durationMs > 0
+                                    ? (details) {
+                                      final ms = _scrubPositionForDx(
+                                        details.localPosition.dx,
+                                        width,
+                                        durationMs,
+                                      );
+                                      _scrubMsNotifier.value = ms;
+                                      _scheduleThrottledScrubSeek(ms);
+                                    }
+                                    : null,
+                            onPanEnd:
+                                durationMs > 0
+                                    ? (_) {
+                                      final target =
+                                          _scrubMsNotifier.value ??
+                                          position.inMilliseconds.toDouble();
+                                      _commitScrubSeek(target);
+                                    }
+                                    : null,
+                            onPanCancel: () {
+                              _scrubSeekTimer?.cancel();
+                              _pendingThrottleSeekMs = null;
+                              _scrubMsNotifier.value = null;
+                              if (_scrubbing) {
+                                setState(() => _scrubbing = false);
+                              }
+                            },
+                            onTapUp:
+                                durationMs > 0
+                                    ? (details) {
+                                      final ms = _scrubPositionForDx(
+                                        details.localPosition.dx,
+                                        width,
+                                        durationMs,
+                                      );
+                                      _commitScrubSeek(ms);
+                                    }
+                                    : null,
+                            child: CustomPaint(
+                              size: Size(width, 56),
+                              painter: _RedScrubBarPainter(
+                                progress: progress,
+                                scrubbing: isScrubbing,
+                                activeColor: playbackRed,
+                                inactiveColor: Colors.white38,
+                                overlayColor: overlayColor,
+                                horizontalInset: _scrubTrackInset,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),
-              ),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3.5,
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                thumbShape: RoundSliderThumbShape(
-                  enabledThumbRadius: _scrubbing ? 7 : 6,
-                ),
-                activeTrackColor: playbackRed,
-                inactiveTrackColor: Colors.white38,
-                thumbColor: playbackRed,
-                overlayColor: Colors.transparent,
-              ),
-              child: Slider(
-                key: const Key('video_player_scrub_slider'),
-                min: 0,
-                max: durationMs > 0 ? durationMs : 1,
-                value: position.inMilliseconds.toDouble().clamp(
-                  0,
-                  durationMs > 0 ? durationMs : 1,
-                ),
-                onChangeStart: (v) {
-                  _hideTimer?.cancel();
-                  setState(() {
-                    _clearSeekFeedback();
-                    _scrubbing = true;
-                    _scrubMs = v;
-                  });
-                },
-                onChanged:
-                    durationMs > 0
-                        ? (v) => setState(() {
-                          _scrubbing = true;
-                          _scrubMs = v;
-                        })
-                        : null,
-                onChangeEnd:
-                    durationMs > 0
-                        ? (v) {
-                          unawaited(
-                            manager.seek(Duration(milliseconds: v.round())),
-                          );
-                          setState(() {
-                            _scrubbing = false;
-                            _controls = true;
-                          });
-                          _armHide();
-                        }
-                        : null,
-              ),
-            ),
-            IgnorePointer(
-              ignoring: _focused,
-              child: AnimatedOpacity(
-                opacity: _focused ? 0 : 1,
-                duration:
-                    _focused
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            '${playbackTime(position)} / ${playbackTime(state.duration)}',
-                            key: const Key('video_player_timestamp'),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12.5,
-                              fontFeatures: [FontFeature.tabularFigures()],
+                IgnorePointer(
+                  ignoring: _focused,
+                  child: ExcludeSemantics(
+                    excluding: _focused,
+                    child: FocusScope(
+                      canRequestFocus: !_focused,
+                      child: AnimatedOpacity(
+                        opacity: _focused ? 0 : 1,
+                        duration:
+                            _focused
+                                ? Duration.zero
+                                : const Duration(milliseconds: 180),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '${playbackTime(position)} / ${playbackTime(state.duration)}',
+                                    key: const Key('video_player_timestamp'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12.5,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                            _button(
+                              state.volume == 0
+                                  ? Icons.volume_off_outlined
+                                  : Icons.volume_up_outlined,
+                              state.volume == 0 ? 'Unmute' : 'Mute',
+                              _toggleMute,
+                            ),
+                            SizedBox(
+                              width: 48,
+                              child: Tooltip(
+                                message: 'Playback speed',
+                                child: Semantics(
+                                  button: true,
+                                  label:
+                                      'Playback speed, ${state.speed == 1 ? 'Normal' : '${state.speed}x'}',
+                                  child: TextButton(
+                                    key: const Key('playback_speed_button'),
+                                    onPressed: _speeds,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(48, 48),
+                                      padding: EdgeInsets.zero,
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        state.speed == 1
+                                            ? '1x'
+                                            : '${state.speed}x',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            _button(
+                              _fullscreen ||
+                                      MediaQuery.orientationOf(context) ==
+                                          Orientation.landscape
+                                  ? Icons.fullscreen_exit_rounded
+                                  : Icons.fullscreen_rounded,
+                              _fullscreen ||
+                                      MediaQuery.orientationOf(context) ==
+                                          Orientation.landscape
+                                  ? 'Exit Fullscreen'
+                                  : 'Fullscreen',
+                              _toggleFullscreen,
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    _button(
-                      state.volume == 0
-                          ? Icons.volume_off_outlined
-                          : Icons.volume_up_outlined,
-                      'Mute / unmute',
-                      () {
-                        if (state.volume > 0) {
-                          _restoreVolume = state.volume;
-                          unawaited(manager.setVolume(0));
-                        } else {
-                          unawaited(manager.setVolume(_restoreVolume));
-                        }
-                      },
-                    ),
-                    SizedBox(
-                      width: 48,
-                      child: TextButton(
-                        key: const Key('playback_speed_button'),
-                        onPressed: _speeds,
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(48, 48),
-                          padding: EdgeInsets.zero,
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            state.speed == 1 ? '1x' : '${state.speed}x',
-                          ),
-                        ),
-                      ),
-                    ),
-                    _button(
-                      _fullscreen ||
-                              MediaQuery.orientationOf(context) ==
-                                  Orientation.landscape
-                          ? Icons.fullscreen_exit_rounded
-                          : Icons.fullscreen_rounded,
-                      _fullscreen ||
-                              MediaQuery.orientationOf(context) ==
-                                  Orientation.landscape
-                          ? 'Exit Fullscreen'
-                          : 'Fullscreen',
-                      _toggleFullscreen,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1241,6 +1465,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
           s.items.length,
           s.initialized,
           s.playing,
+          s.finished,
           s.loading,
           s.speed,
           s.volume,
@@ -1265,6 +1490,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
       (old, next) {
         if (old?.$3 != next.$3) {
           if (_holding || _panStart != null) _cancelInteraction();
+          _clearOptimisticSeek();
           manager.seekBurst.reset();
           _skipTimer?.cancel();
           _skipSeconds = 0;
@@ -1301,12 +1527,47 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     _viewSize ??= MediaQuery.sizeOf(context);
     final controls = state.initialized;
     final primaryVisible = _controls && !_focused;
+    final bottomVisible =
+        (_controls && !_focused) || _scrubbing || _skipSeconds > 0;
+    bool shortcutsActive() =>
+        !_locked &&
+        !_sheet &&
+        !_minimizing &&
+        !_leaving &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
     return PopScope(
       canPop: _leaving,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_back());
       },
-      child: Scaffold(
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.space): () {
+            if (!shortcutsActive() || !playback.initialized) return;
+            unawaited(manager.togglePlay());
+            _touch();
+          },
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
+            if (!shortcutsActive() || !playback.initialized) return;
+            _skip(-1);
+          },
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () {
+            if (!shortcutsActive() || !playback.initialized) return;
+            _skip(1);
+          },
+          const SingleActivator(LogicalKeyboardKey.keyM): () {
+            if (!shortcutsActive() || !playback.initialized) return;
+            _toggleMute();
+            _touch();
+          },
+          const SingleActivator(LogicalKeyboardKey.keyF): () {
+            if (!shortcutsActive()) return;
+            _toggleFullscreen();
+          },
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
         backgroundColor: Colors.transparent,
         body: AnimatedBuilder(
           animation: _dismiss,
@@ -1380,7 +1641,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                                         MediaQuery.systemGestureInsetsOf(
                                           context,
                                         ).right,
-                                        100,
+                                        116,
                                       ),
                                       child: Row(
                                         children: [
@@ -1458,38 +1719,66 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                                     !_locked)
                                   IgnorePointer(
                                     ignoring: !primaryVisible,
-                                    child: AnimatedOpacity(
-                                      key: const Key('player_controls_opacity'),
-                                      opacity: primaryVisible ? 1 : 0,
-                                      duration:
-                                          _focused ||
-                                                  MediaQuery.disableAnimationsOf(
-                                                    context,
-                                                  )
-                                              ? Duration.zero
-                                              : const Duration(
-                                                milliseconds: 180,
-                                              ),
-                                      child: Stack(
-                                        children: [
-                                          const Positioned.fill(
-                                            child: IgnorePointer(
-                                              child: ColoredBox(
-                                                color: Color(0x33000000),
-                                              ),
-                                            ),
+                                    child: ExcludeSemantics(
+                                      excluding: !primaryVisible,
+                                      child: FocusScope(
+                                        canRequestFocus: primaryVisible,
+                                        child: AnimatedOpacity(
+                                          key: const Key(
+                                            'player_controls_opacity',
                                           ),
-                                          Positioned(
-                                            top: 0,
-                                            left: 0,
-                                            right: 0,
-                                            child: ColoredBox(
-                                              color: Colors.transparent,
-                                              child: _top(state),
-                                            ),
+                                          opacity: primaryVisible ? 1 : 0,
+                                          duration:
+                                              _focused ||
+                                                      MediaQuery.disableAnimationsOf(
+                                                        context,
+                                                      )
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                    milliseconds: 180,
+                                                  ),
+                                          child: Stack(
+                                            children: [
+                                              const Positioned.fill(
+                                                child: IgnorePointer(
+                                                  child: DecoratedBox(
+                                                    decoration: BoxDecoration(
+                                                      gradient: LinearGradient(
+                                                        begin:
+                                                            Alignment.topCenter,
+                                                        end:
+                                                            Alignment
+                                                                .bottomCenter,
+                                                        colors: [
+                                                          Color(0x99000000),
+                                                          Color(0x1F000000),
+                                                          Color(0x1F000000),
+                                                          Color(0xB3000000),
+                                                        ],
+                                                        stops: [
+                                                          0.0,
+                                                          0.28,
+                                                          0.72,
+                                                          1.0,
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              Positioned(
+                                                top: 0,
+                                                left: 0,
+                                                right: 0,
+                                                child: ColoredBox(
+                                                  color: Colors.transparent,
+                                                  child: _top(state),
+                                                ),
+                                              ),
+                                              if (controls) _center(state),
+                                            ],
                                           ),
-                                          if (controls) _center(state),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1502,35 +1791,30 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                                     left: 0,
                                     right: 0,
                                     child: IgnorePointer(
-                                      ignoring:
-                                          !(_controls ||
-                                              _scrubbing ||
-                                              _skipSeconds > 0) ||
-                                          (_focused &&
-                                              !_scrubbing &&
-                                              _skipSeconds == 0),
-                                      child: Opacity(
-                                        opacity:
-                                            ((_controls && !_focused) ||
+                                      ignoring: !bottomVisible,
+                                      child: ExcludeSemantics(
+                                        excluding: !bottomVisible,
+                                        child: FocusScope(
+                                          canRequestFocus: bottomVisible,
+                                          child: Opacity(
+                                            opacity: bottomVisible ? 1 : 0,
+                                            child: Consumer(
+                                              builder: (context, ref, _) {
+                                                if ((_controls && !_sheet) ||
                                                     _scrubbing ||
-                                                    _skipSeconds > 0)
-                                                ? 1
-                                                : 0,
-                                        child: Consumer(
-                                          builder: (context, ref, _) {
-                                            if ((_controls && !_sheet) ||
-                                                _scrubbing ||
-                                                _skipSeconds > 0) {
-                                              ref.watch(
-                                                playbackProvider.select(
-                                                  (s) => s.position,
-                                                ),
-                                              );
-                                            }
-                                            return _bottom(
-                                              ref.read(playbackProvider),
-                                            );
-                                          },
+                                                    _skipSeconds > 0) {
+                                                  ref.watch(
+                                                    playbackProvider.select(
+                                                      (s) => s.position,
+                                                    ),
+                                                  );
+                                                }
+                                                return _bottom(
+                                                  ref.read(playbackProvider),
+                                                );
+                                              },
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1545,6 +1829,9 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                                         Icons.lock_rounded,
                                         'Unlock controls',
                                         () {
+                                          unawaited(
+                                            HapticFeedback.selectionClick(),
+                                          );
                                           setState(() {
                                             _locked = false;
                                             _controls = true;
@@ -1555,54 +1842,62 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                                     ),
                                   ),
                                 if (_dismiss.value == 0 &&
-                                    !controls &&
-                                    state.error == null)
-                                  const Center(
-                                    child: CircularProgressIndicator(
-                                      color: playbackRed,
+                                    state.error == null &&
+                                    (!controls || state.loading))
+                                  const IgnorePointer(
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                        color: playbackRed,
+                                      ),
                                     ),
                                   ),
                                 if (_dismiss.value == 0 &&
                                     state.error != null &&
                                     !controls)
-                                  Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(32),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(
-                                            Icons.error_outline_rounded,
-                                            color: Colors.white70,
-                                            size: 48,
-                                          ),
-                                          const SizedBox(height: 12),
-                                          const Text(
-                                            'Failed to play video',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 18,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            state.error!,
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
+                                  SafeArea(
+                                    child: Center(
+                                      child: SingleChildScrollView(
+                                        padding: const EdgeInsets.all(32),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.error_outline_rounded,
                                               color: Colors.white70,
+                                              size: 48,
                                             ),
-                                          ),
-                                          const SizedBox(height: 16),
-                                          FilledButton.icon(
-                                            onPressed: _external,
-                                            icon: const Icon(
-                                              Icons.open_in_new_rounded,
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              state.item?.isAudio == true
+                                                  ? 'Failed to play audio'
+                                                  : 'Failed to play video',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 18,
+                                              ),
                                             ),
-                                            label: const Text(
-                                              'Open in External App',
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              state.error!,
+                                              textAlign: TextAlign.center,
+                                              maxLines: 4,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white70,
+                                              ),
                                             ),
-                                          ),
-                                        ],
+                                            const SizedBox(height: 16),
+                                            FilledButton.icon(
+                                              onPressed: _external,
+                                              icon: const Icon(
+                                                Icons.open_in_new_rounded,
+                                              ),
+                                              label: const Text(
+                                                'Open in External App',
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1654,6 +1949,8 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
               ),
         ),
       ),
+    ),
+    ),
     );
   }
 
@@ -1662,6 +1959,8 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     _hideTimer?.cancel();
     _skipTimer?.cancel();
     _orientationTimer?.cancel();
+    _scrubSeekTimer?.cancel();
+    _scrubMsNotifier.dispose();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(manager.endSpeedHold());
     _dismiss.dispose();
@@ -1672,4 +1971,175 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     super.dispose();
   }
+}
+
+class _CustomSleepTimerDialog extends StatefulWidget {
+  const _CustomSleepTimerDialog({required this.initialMinutes});
+  final int initialMinutes;
+
+  @override
+  State<_CustomSleepTimerDialog> createState() =>
+      _CustomSleepTimerDialogState();
+}
+
+class _CustomSleepTimerDialogState extends State<_CustomSleepTimerDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: '${widget.initialMinutes}',
+  );
+
+  int? get _validMinutes {
+    final value = int.tryParse(_controller.text.trim());
+    if (value == null || value < 1 || value > 1440) return null;
+    return value;
+  }
+
+  String? get _errorText {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return 'Enter a duration between 1 and 1440 minutes';
+    final value = int.tryParse(text);
+    if (value == null || value < 1 || value > 1440) {
+      return 'Must be between 1 and 1440 minutes';
+    }
+    return null;
+  }
+
+  void _submit() {
+    final minutes = _validMinutes;
+    if (minutes != null) {
+      Navigator.pop(context, minutes);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = _validMinutes != null;
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      title: const Text('Custom sleep timer'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.done,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: 'Minutes (1–1440)',
+            errorText: _errorText,
+          ),
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _submit(),
+        ),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: valid ? _submit : null,
+          child: const Text('Start'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RedScrubBarPainter extends CustomPainter {
+  const _RedScrubBarPainter({
+    required this.progress,
+    required this.scrubbing,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.overlayColor,
+    required this.horizontalInset,
+  });
+
+  final double progress;
+  final bool scrubbing;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color overlayColor;
+  final double horizontalInset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centerY = size.height / 2;
+    final trackHeight = scrubbing ? 6.0 : 4.0;
+    final thumbRadius = scrubbing ? 10.0 : 7.0;
+    final left = horizontalInset;
+    final right = (size.width - horizontalInset).clamp(left, size.width);
+    final usableWidth = right - left;
+    final thumbX = left + usableWidth * progress.clamp(0.0, 1.0);
+    final trackRadius = Radius.circular(trackHeight / 2);
+
+    final inactivePaint =
+        Paint()
+          ..color = inactiveColor
+          ..style = PaintingStyle.fill;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(
+          left,
+          centerY - trackHeight / 2,
+          right,
+          centerY + trackHeight / 2,
+        ),
+        trackRadius,
+      ),
+      inactivePaint,
+    );
+
+    if (thumbX > left) {
+      final activePaint =
+          Paint()
+            ..color = activeColor
+            ..style = PaintingStyle.fill;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(
+            left,
+            centerY - trackHeight / 2,
+            thumbX,
+            centerY + trackHeight / 2,
+          ),
+          trackRadius,
+        ),
+        activePaint,
+      );
+    }
+
+    if (scrubbing) {
+      final haloPaint =
+          Paint()
+            ..color = overlayColor
+            ..style = PaintingStyle.fill;
+      canvas.drawCircle(Offset(thumbX, centerY), 18.0, haloPaint);
+    }
+
+    final thumbPaint =
+        Paint()
+          ..color = activeColor
+          ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(thumbX, centerY), thumbRadius, thumbPaint);
+  }
+
+  @override
+  bool shouldRepaint(_RedScrubBarPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.scrubbing != scrubbing ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.inactiveColor != inactiveColor ||
+      oldDelegate.overlayColor != overlayColor ||
+      oldDelegate.horizontalInset != horizontalInset;
 }

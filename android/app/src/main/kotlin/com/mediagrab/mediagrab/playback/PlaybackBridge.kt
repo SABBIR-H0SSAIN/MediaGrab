@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -178,7 +179,7 @@ class PlaybackBridge(private val activity: MainActivity, engine: FlutterEngine) 
         try {
             when (call.method) {
                 "snapshot" -> {
-                    if (PlaybackService.instance == null) result.success(mapOf("queue" to emptyList<Any>(), "pipSupported" to supportsPip))
+                    if (PlaybackService.instance == null) result.success(mapOf("queue" to emptyList<Any>(), "pipSupported" to supportsPip, "volume" to readSystemVolume()))
                     else ensureService({ result.success(service!!.snapshot() + mapOf("textureId" to producer?.id(), "pipSupported" to supportsPip, "pip" to pip,
                         "rotation" to (if (producer?.handlesCropAndRotation() == true) 0 else service?.rotationCorrection() ?: 0))) }, { result.error("playback", it, null) })
                 }
@@ -206,6 +207,18 @@ class PlaybackBridge(private val activity: MainActivity, engine: FlutterEngine) 
                     val level = if (window >= 0f) window else android.provider.Settings.System.getInt(
                         activity.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
                     result.success(level.coerceIn(0f, 1f).toDouble())
+                }
+                "getVolume" -> {
+                    result.success(readSystemVolume())
+                }
+                "volume" -> {
+                    val currentService = service
+                    if (currentService != null) {
+                        currentService.command("volume", arguments)
+                    } else {
+                        setSystemVolume((arguments["volume"] as Number).toFloat())
+                    }
+                    result.success(null)
                 }
                 "followSystemRotation" -> {
                     followSystemRotation()
@@ -250,6 +263,21 @@ class PlaybackBridge(private val activity: MainActivity, engine: FlutterEngine) 
     }
     private fun resetBrightness() {
         activity.window.attributes = activity.window.attributes.apply { screenBrightness = -1f }
+    }
+    private fun readSystemVolume(): Double {
+        val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 1.0
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return 1.0
+        return (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max).coerceIn(0.0, 1.0)
+    }
+    private fun setSystemVolume(fraction: Float) {
+        val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return
+        val target = Math.round(fraction.coerceIn(0f, 1f) * max).coerceIn(0, max)
+        if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != target) {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
     }
     private fun pipParams(): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()

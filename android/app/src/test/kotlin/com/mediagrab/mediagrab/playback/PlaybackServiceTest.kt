@@ -2,6 +2,9 @@ package com.mediagrab.mediagrab.playback
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.os.Looper
 import org.robolectric.Shadows.shadowOf
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ApplicationProvider
@@ -156,6 +159,61 @@ class PlaybackServiceTest {
         load(foregroundPrefs + mapOf("rememberPosition" to false))
         assertEquals(0L, service.snapshot()["position"])
         assertEquals(128L, media.length())
+    }
+
+    @Test fun volumeSyncsWithSystemMediaStreamAndLoadPreservesIt() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        assertTrue(max > 0)
+        val initialStep = (max / 2).coerceAtLeast(1)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, initialStep, 0)
+
+        load()
+        // load() must preserve the existing system media volume rather than resetting to 1.0.
+        assertEquals(initialStep, audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(initialStep.toDouble() / max, service.snapshot()["volume"] as Double, 0.001)
+
+        // Setting volume via command updates AudioManager.STREAM_MUSIC and snapshot.
+        service.command("volume", mapOf("generation" to 8L, "volume" to 0.0))
+        assertEquals(0, audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(0.0, service.snapshot()["volume"] as Double, 0.001)
+
+        service.command("volume", mapOf("generation" to 8L, "volume" to 1.0))
+        assertEquals(max, audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(1.0, service.snapshot()["volume"] as Double, 0.001)
+    }
+
+    @Test fun volumeChangedBroadcastEmitsUpdatedSnapshotForMediaStream() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        assertTrue(max > 0)
+        load()
+        // Drain initial ticker and ExoPlayer callbacks queued by onCreate()/load().
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val emitted = mutableListOf<Map<String, Any?>>()
+        service.listener = { emitted.add(it) }
+        emitted.clear()
+
+        val targetStep = (max / 3).coerceIn(1, max)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+
+        // Non-music stream broadcast should not emit.
+        application.sendBroadcast(Intent("android.media.VOLUME_CHANGED_ACTION").apply {
+            putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_RING)
+        })
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(emitted.isEmpty())
+
+        // STREAM_MUSIC broadcast emits updated snapshot reflecting hardware volume change.
+        application.sendBroadcast(Intent("android.media.VOLUME_CHANGED_ACTION").apply {
+            putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_MUSIC)
+        })
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(emitted.isEmpty())
+        assertEquals(targetStep.toDouble() / max, emitted.last()["volume"] as Double, 0.001)
     }
 
 }
