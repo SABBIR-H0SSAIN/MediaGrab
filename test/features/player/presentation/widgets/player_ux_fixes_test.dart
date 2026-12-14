@@ -11,6 +11,7 @@ import 'package:mediagrab/features/player/presentation/screens/video_player_scre
 import 'package:mediagrab/features/player/presentation/widgets/mini_player.dart';
 import 'package:mediagrab/features/player/presentation/widgets/playback_settings_section.dart';
 import 'package:mediagrab/features/player/presentation/widgets/playback_surface.dart';
+import 'package:mediagrab/features/settings/domain/haptic_preferences.dart';
 import 'package:mediagrab/features/settings/presentation/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
@@ -799,6 +800,87 @@ void main() {
         expect(controller.value.position, target);
 
         await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'swipe-down minimize triggers mediumImpact haptic when enabled and respects haptic preferences',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final haptics = <Object?>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'HapticFeedback.vibrate') {
+              haptics.add(call.arguments);
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+
+        Future<void> runSwipeTest(HapticPreferences prefsValue) async {
+          haptics.clear();
+          final prefs = await SharedPreferences.getInstance();
+          final controller = FakeVideoPlayerController();
+          addTearDown(controller.dispose);
+          final backend = VideoPlayerPlaybackBackend(controller: controller);
+          final container = ProviderContainer(
+            overrides: [
+              playbackBackendProvider.overrideWithValue(backend),
+              sharedPreferencesProvider.overrideWithValue(prefs),
+            ],
+          );
+          addTearDown(container.dispose);
+
+          await container.read(settingsProvider.notifier).setHaptics(prefsValue);
+
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(
+                home: VideoPlayerScreen(
+                  filePath: '/local.mp4',
+                  title: 'Swipe Haptic Test',
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Drag straight down in the center lane past the 16% height threshold (~135dp)
+          final gesture = await tester.startGesture(const Offset(195, 220));
+          await gesture.moveBy(const Offset(0, 40));
+          await tester.pump();
+          await gesture.moveBy(const Offset(0, 140));
+          await tester.pump();
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          await container.read(playbackProvider.notifier).close();
+          await tester.pumpWidget(const SizedBox());
+        }
+
+        // 1. Default enabled -> emits mediumImpact once
+        await runSwipeTest(const HapticPreferences());
+        expect(haptics, ['HapticFeedbackType.mediumImpact']);
+
+        // 2. playerMinimize disabled -> emits 0 haptics
+        await runSwipeTest(const HapticPreferences(playerMinimize: false));
+        expect(haptics, isEmpty);
+
+        // 3. Master enabled == false -> emits 0 haptics
+        await runSwipeTest(const HapticPreferences(enabled: false));
+        expect(haptics, isEmpty);
       },
     );
   });

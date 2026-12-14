@@ -55,7 +55,7 @@ void main() {
     });
   }
 
-  testWidgets('SettingsScreen renders AppBar and all five sections', (
+  testWidgets('SettingsScreen renders AppBar and all six sections', (
     tester,
   ) async {
     setTestViewport(tester);
@@ -66,13 +66,66 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.byType(SettingsSection), findsNWidgets(5));
+    expect(find.byType(SettingsSection), findsNWidgets(6));
     expect(find.text('Appearance'), findsOneWidget);
-    expect(find.text('Download'), findsOneWidget);
     expect(find.text('Playback'), findsOneWidget);
     expect(find.text('Playback preferences'), findsOneWidget);
+    expect(find.text('Vibration Feedback'), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
     expect(find.text('About'), findsOneWidget);
   });
+
+  testWidgets(
+    'Vibration Feedback master toggle and expandable per-place switches work',
+    (tester) async {
+      setTestViewport(tester);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(buildSettingsScreen(container));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('haptics_master_switch')), findsOneWidget);
+      expect(find.byKey(const ValueKey('haptics_places_toggle')), findsOneWidget);
+      expect(find.text('5 of 5 places enabled'), findsOneWidget);
+
+      // Collapsed by default
+      expect(find.byKey(const ValueKey('haptics_player_minimize')), findsNothing);
+
+      // Expand per-action vibration list
+      await tester.tap(find.byKey(const ValueKey('haptics_places_toggle')));
+      await tester.pumpAndSettle();
+
+      const placeKeys = [
+        ValueKey('haptics_player_minimize'),
+        ValueKey('haptics_player_seek'),
+        ValueKey('haptics_player_controls'),
+        ValueKey('haptics_download_actions'),
+        ValueKey('haptics_ui_interactions'),
+      ];
+      for (final key in placeKeys) {
+        expect(find.byKey(key), findsOneWidget);
+        expect(tester.widget<SwitchListTile>(find.byKey(key)).onChanged, isNotNull);
+      }
+
+      // Toggle player swipe-down minimize off
+      await tester.tap(find.byKey(const ValueKey('haptics_player_minimize')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).haptics.playerMinimize, isFalse);
+      expect(find.text('4 of 5 places enabled'), findsOneWidget);
+
+      // Toggle master vibration off -> disables all 5 per-place switches
+      await tester.tap(find.byKey(const ValueKey('haptics_master_switch')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).haptics.enabled, isFalse);
+      expect(find.text('All disabled'), findsOneWidget);
+      for (final key in placeKeys) {
+        expect(tester.widget<SwitchListTile>(find.byKey(key)).onChanged, isNull);
+      }
+    },
+  );
 
   testWidgets(
     'Theme mode tile opens theme dialog and selecting updates state',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediagrab/core/theme/app_colors.dart';
+import 'package:mediagrab/features/settings/domain/haptic_preferences.dart';
 import 'package:mediagrab/features/settings/presentation/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -267,13 +268,56 @@ void main() {
       await notifier.setAmoledDark(true);
       await notifier.setMaxConcurrentDownloads(1);
       await notifier.setDownloadDirectory('/my/path');
+      await notifier.setHaptics(
+        const HapticPreferences(enabled: false, playerMinimize: false),
+      );
 
       await notifier.resetToDefaults();
       expect(notifier.state, const SettingsState());
+      expect(notifier.state.haptics, const HapticPreferences());
+      expect(prefs.containsKey(SettingsNotifier.keyHaptics), isFalse);
       expect(prefs.containsKey(SettingsNotifier.keyThemeMode), isFalse);
       expect(prefs.containsKey(SettingsNotifier.keyThemePalette), isFalse);
       expect(prefs.containsKey(SettingsNotifier.keyAmoledDark), isFalse);
       expect(prefs.containsKey(SettingsNotifier.keyDownloadDirectory), isFalse);
+    });
+
+    test(
+      'setHaptics persists preferences and reloads cleanly from SharedPreferences',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        final notifier = SettingsNotifier(prefs: prefs);
+
+        expect(notifier.state.haptics, const HapticPreferences());
+        expect(notifier.state.haptics.activePlaceCount, 5);
+
+        const updated = HapticPreferences(
+          enabled: true,
+          playerMinimize: false,
+          playerSeek: true,
+          playerControls: false,
+          downloadActions: true,
+          uiInteractions: false,
+        );
+        await notifier.setHaptics(updated);
+
+        expect(notifier.state.haptics, updated);
+        expect(notifier.state.haptics.activePlaceCount, 2);
+        expect(prefs.getString(SettingsNotifier.keyHaptics), isNotNull);
+
+        final reloaded = SettingsNotifier(prefs: prefs);
+        expect(reloaded.state.haptics, updated);
+        expect(reloaded.state.haptics.copyWith(enabled: false).activePlaceCount, 0);
+      },
+    );
+
+    test('corrupt haptics JSON falls back to default HapticPreferences', () async {
+      SharedPreferences.setMockInitialValues({
+        SettingsNotifier.keyHaptics: '{not-valid-json',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final notifier = SettingsNotifier(prefs: prefs);
+      expect(notifier.state.haptics, const HapticPreferences());
     });
   });
 }

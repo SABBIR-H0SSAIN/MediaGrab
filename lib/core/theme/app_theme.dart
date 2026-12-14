@@ -84,9 +84,25 @@ class AppTheme {
           surfaceContainer: AppColors.darkSurface,
           surfaceContainerHigh: AppColors.darkSurfaceElevated,
           surfaceContainerHighest: const Color(0xFF243045),
+          onSurface: const Color(0xFFF1F5F9),
+          onSurfaceVariant: const Color(0xFF94A3B8),
+          outline: const Color(0xFF475569),
           outlineVariant: AppColors.darkSurfaceBorder,
         );
       }
+    } else if (dynamicScheme == null) {
+      scheme = scheme.copyWith(
+        surface: AppColors.lightBackground,
+        surfaceContainerLowest: AppColors.lightSurface,
+        surfaceContainerLow: AppColors.lightSurface,
+        surfaceContainer: AppColors.lightSurfaceElevated,
+        surfaceContainerHigh: const Color(0xFFE9EDF5),
+        surfaceContainerHighest: const Color(0xFFE1E6F0),
+        onSurface: AppColors.textLightPrimary,
+        onSurfaceVariant: AppColors.textLightMuted,
+        outlineVariant: AppColors.lightSurfaceBorder,
+        outline: const Color(0xFFCBD5E1),
+      );
     }
     return ThemeData(
       useMaterial3: true,

@@ -111,6 +111,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
   final _surfaceKey = GlobalKey();
   bool _leaving = false, _minimizing = false;
   bool _holding = false, _orientationPending = false;
+  bool _dismissHapticFired = false;
   Size? _viewSize;
   bool get _focused =>
       _skipSeconds > 0 ||
@@ -203,7 +204,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
   void _skip(int direction) {
     if (_locked || _holding || _scrubbing) return;
     _clearOptimisticSeek();
-    unawaited(HapticFeedback.selectionClick());
+    unawaited(ref.read(settingsProvider).haptics.triggerPlayerSeek());
     final seconds = manager.skip(direction);
     _skipTimer?.cancel();
     setState(() {
@@ -267,7 +268,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
       return;
     }
     _hideTimer?.cancel();
-    unawaited(HapticFeedback.selectionClick());
+    unawaited(ref.read(settingsProvider).haptics.triggerPlayerControls());
     setState(() {
       _clearSeekFeedback();
       _holding = true;
@@ -295,6 +296,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     _burstPointer = null;
     _burstTapStart = null;
     _panAxis = null;
+    _dismissHapticFired = false;
     if (!mounted) return;
     setState(() {
       _scrubbing = false;
@@ -409,7 +411,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
   Future<void> _back() async {
     if (_minimizing) return;
     if (_locked) {
-      unawaited(HapticFeedback.selectionClick());
+      unawaited(ref.read(settingsProvider).haptics.triggerPlayerControls());
       setState(() {
         _locked = false;
         _controls = true;
@@ -726,7 +728,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
       case 'timer':
         await _timer();
       case 'lock':
-        unawaited(HapticFeedback.selectionClick());
+        unawaited(ref.read(settingsProvider).haptics.triggerPlayerControls());
         setState(() {
           _locked = true;
           _controls = false;
@@ -774,6 +776,7 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
     }
     _panDelta = Offset.zero;
     _panAxis = null;
+    _dismissHapticFired = false;
     _panPosition = playback.position;
     _panVolume = playback.volume;
     _panDismiss = _dismiss.value;
@@ -824,6 +827,13 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
         );
       } else if (_panDelta.dy > 0) {
         final media = MediaQuery.of(context);
+        final threshold = (media.size.height * .16).clamp(48.0, 160.0);
+        if (_panDelta.dy >= threshold && !_dismissHapticFired) {
+          _dismissHapticFired = true;
+          unawaited(ref.read(settingsProvider).haptics.triggerPlayerMinimize());
+        } else if (_panDelta.dy < threshold * 0.85 && _dismissHapticFired) {
+          _dismissHapticFired = false;
+        }
         // Interpolate the live video's center, rather than the top of its
         // letterboxed viewport, so its visible motion tracks the finger.
         final travel = (media.size.height / 2 - media.padding.bottom - 113)
@@ -853,6 +863,10 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
             : right
             ? preferences.volumeGesture
             : preferences.brightnessGesture)) {
+      if (!_dismissHapticFired) {
+        _dismissHapticFired = true;
+        unawaited(ref.read(settingsProvider).haptics.triggerPlayerMinimize());
+      }
       unawaited(_minimizeDirect());
     } else {
       unawaited(_dismiss.animateBack(0, curve: Curves.easeOutCubic));
@@ -1188,7 +1202,10 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                                         setState(() => _scrubbing = true);
                                       }
                                       unawaited(
-                                        HapticFeedback.selectionClick(),
+                                        ref
+                                            .read(settingsProvider)
+                                            .haptics
+                                            .triggerPlayerSeek(),
                                       );
                                     }
                                     : null,
@@ -1830,7 +1847,10 @@ class _PlayerPresentationState extends ConsumerState<_PlayerPresentation>
                                         'Unlock controls',
                                         () {
                                           unawaited(
-                                            HapticFeedback.selectionClick(),
+                                            ref
+                                                .read(settingsProvider)
+                                                .haptics
+                                                .triggerPlayerControls(),
                                           );
                                           setState(() {
                                             _locked = false;

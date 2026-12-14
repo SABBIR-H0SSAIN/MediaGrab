@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/utils/url_parser.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../providers/home_provider.dart';
 import 'platform_chip.dart';
 import '../../../../shared/widgets/media_link_field.dart';
@@ -49,7 +51,7 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
       if (text.isNotEmpty) {
         ref.read(urlInputProvider.notifier).state = text;
         _controller.text = text;
-        HapticFeedback.lightImpact();
+        unawaited(ref.read(settingsProvider).haptics.triggerUiInteraction());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

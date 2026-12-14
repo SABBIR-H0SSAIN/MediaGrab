@@ -26,12 +26,12 @@ class HeroWavePalette extends ThemeExtension<HeroWavePalette> {
     }
     return HeroWavePalette(
       base: scheme.surface,
-      deepNavy: Color.lerp(scheme.surface, scheme.primaryContainer, .1)!,
-      darkPurple: Color.lerp(scheme.surface, scheme.primaryContainer, .45)!,
+      deepNavy: Color.lerp(scheme.surface, scheme.primaryContainer, .06)!,
+      darkPurple: Color.lerp(scheme.surface, scheme.primaryContainer, .24)!,
       violet: Color.lerp(scheme.primaryContainer, scheme.primary, .2)!,
       accent: scheme.primary,
       highlight: Color.lerp(scheme.primary, scheme.onSurface, .25)!,
-      intensity: scheme.brightness == Brightness.dark ? .85 : .25,
+      intensity: scheme.brightness == Brightness.dark ? .55 : .16,
     );
   }
 

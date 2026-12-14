@@ -107,6 +107,63 @@ void main() {
       expect(darkPrimaries.length, AppThemePalette.values.length);
     });
 
+    test(
+      'neutral surface, text, and outline colors stay identical across all 8 palettes in Light and Dark modes',
+      () {
+        final baseLight = AppTheme.light(
+          seedColor: AppThemePalette.blue.seedColor,
+        ).colorScheme;
+        final baseDark = AppTheme.dark(
+          seedColor: AppThemePalette.blue.seedColor,
+        ).colorScheme;
+        final baseAmoled = AppTheme.dark(
+          seedColor: AppThemePalette.blue.seedColor,
+          amoled: true,
+        ).colorScheme;
+
+        for (final palette in AppThemePalette.values) {
+          final light = AppTheme.light(seedColor: palette.seedColor).colorScheme;
+          expect(light.surface, AppColors.lightBackground);
+          expect(light.surfaceContainerLowest, AppColors.lightSurface);
+          expect(light.surfaceContainerLow, AppColors.lightSurface);
+          expect(light.surfaceContainer, AppColors.lightSurfaceElevated);
+          expect(light.surfaceContainerHigh, const Color(0xFFE9EDF5));
+          expect(light.surfaceContainerHighest, const Color(0xFFE1E6F0));
+          expect(light.onSurface, AppColors.textLightPrimary);
+          expect(light.onSurfaceVariant, AppColors.textLightMuted);
+          expect(light.outlineVariant, AppColors.lightSurfaceBorder);
+          expect(light.outline, const Color(0xFFCBD5E1));
+          expect(light.surface, baseLight.surface);
+          expect(light.onSurface, baseLight.onSurface);
+
+          final dark = AppTheme.dark(seedColor: palette.seedColor).colorScheme;
+          expect(dark.surface, AppColors.darkBackground);
+          expect(dark.surfaceContainerLowest, AppColors.darkBackground);
+          expect(dark.surfaceContainerLow, AppColors.darkSurface);
+          expect(dark.surfaceContainer, AppColors.darkSurface);
+          expect(dark.surfaceContainerHigh, AppColors.darkSurfaceElevated);
+          expect(dark.surfaceContainerHighest, const Color(0xFF243045));
+          expect(dark.onSurface, const Color(0xFFF1F5F9));
+          expect(dark.onSurfaceVariant, const Color(0xFF94A3B8));
+          expect(dark.outline, const Color(0xFF475569));
+          expect(dark.outlineVariant, AppColors.darkSurfaceBorder);
+          expect(dark.surface, baseDark.surface);
+          expect(dark.onSurface, baseDark.onSurface);
+
+          final amoled =
+              AppTheme.dark(
+                seedColor: palette.seedColor,
+                amoled: true,
+              ).colorScheme;
+          expect(amoled.surface, Colors.black);
+          expect(amoled.surfaceContainerLowest, Colors.black);
+          expect(amoled.onSurface, baseAmoled.onSurface);
+          expect(amoled.onSurfaceVariant, baseAmoled.onSurfaceVariant);
+          expect(amoled.outline, baseAmoled.outline);
+        }
+      },
+    );
+
     test('uses compact dialog insetPadding and input contentPadding', () {
       final theme = AppTheme.dark();
       expect(

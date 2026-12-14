@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../../../player/domain/playback_preferences.dart';
+import '../../domain/haptic_preferences.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import '../../../../core/theme/app_colors.dart';
 /// State representation for user preferences and app settings.
 class SettingsState extends Equatable {
   final PlaybackPreferences playback;
+  final HapticPreferences haptics;
   final ThemeMode themeMode;
   final AppThemePalette themePalette;
   final bool amoledDark;
@@ -23,6 +25,7 @@ class SettingsState extends Equatable {
 
   const SettingsState({
     this.playback = const PlaybackPreferences(),
+    this.haptics = const HapticPreferences(),
     this.themeMode = ThemeMode.system,
     this.themePalette = AppThemePalette.blue,
     this.amoledDark = false,
@@ -51,6 +54,7 @@ class SettingsState extends Equatable {
 
   SettingsState copyWith({
     PlaybackPreferences? playback,
+    HapticPreferences? haptics,
     ThemeMode? themeMode,
     AppThemePalette? themePalette,
     bool? amoledDark,
@@ -63,6 +67,7 @@ class SettingsState extends Equatable {
   }) {
     return SettingsState(
       playback: playback ?? this.playback,
+      haptics: haptics ?? this.haptics,
       themeMode: themeMode ?? this.themeMode,
       themePalette: themePalette ?? this.themePalette,
       amoledDark: amoledDark ?? this.amoledDark,
@@ -79,6 +84,7 @@ class SettingsState extends Equatable {
   @override
   List<Object?> get props => [
     playback,
+    haptics,
     themeMode,
     themePalette,
     amoledDark,
@@ -94,7 +100,9 @@ class SettingsState extends Equatable {
 /// State notifier managing [SettingsState] and persistence in [SharedPreferences].
 class SettingsNotifier extends StateNotifier<SettingsState> {
   static const String keyPlayback = 'settings_playback_v1';
+  static const String keyHaptics = 'settings_haptics_v1';
   Future<void> _playbackWrites = Future<void>.value();
+  Future<void> _hapticsWrites = Future<void>.value();
   static const String keyThemeMode = 'settings_theme_mode';
   static const String keyThemePalette = 'settings_theme_palette';
   static const String keyAmoledDark = 'settings_amoled_dark';
@@ -110,6 +118,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
   SharedPreferences? _prefs;
   late final Future<void> ready;
   bool _playbackTouched = false;
+  bool _hapticsTouched = false;
 
   SettingsNotifier({SharedPreferences? prefs})
     : _prefs = prefs,
@@ -152,8 +161,18 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     } catch (_) {
       // A corrupt playback preference must not prevent existing settings loading.
     }
+    var haptics = const HapticPreferences();
+    try {
+      final json = jsonDecode(prefs.getString(keyHaptics) ?? '{}');
+      if (json is Map<String, dynamic>) {
+        haptics = HapticPreferences.fromJson(json);
+      }
+    } catch (_) {
+      // A corrupt haptics preference must not prevent existing settings loading.
+    }
     state = SettingsState(
       playback: _playbackTouched ? state.playback : playback,
+      haptics: _hapticsTouched ? state.haptics : haptics,
       themeMode: themeMode,
       themePalette: themePalette,
       amoledDark: amoledDark,
@@ -250,11 +269,24 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     return _playbackWrites;
   }
 
+  Future<void> setHaptics(HapticPreferences haptics) {
+    _hapticsTouched = true;
+    state = state.copyWith(haptics: haptics);
+    final captured = jsonEncode(haptics.toJson());
+    _hapticsWrites = _hapticsWrites.then((_) async {
+      final prefs = await _getPrefs();
+      await prefs?.setString(keyHaptics, captured);
+    });
+    return _hapticsWrites;
+  }
+
   Future<void> resetToDefaults() async {
     state = const SettingsState();
     final prefs = await _getPrefs();
     await _playbackWrites;
+    await _hapticsWrites;
     await prefs?.remove(keyPlayback);
+    await prefs?.remove(keyHaptics);
     await prefs?.remove(keyThemeMode);
     await prefs?.remove(keyThemePalette);
     await prefs?.remove(keyAmoledDark);

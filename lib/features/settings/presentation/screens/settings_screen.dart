@@ -1,4 +1,5 @@
 import '../../../player/presentation/widgets/playback_settings_section.dart';
+import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/permission_utils.dart';
 import '../../../../shared/widgets/brand_artwork.dart';
+import '../../domain/haptic_preferences.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/settings_section.dart';
 import '../widgets/theme_selector.dart';
@@ -259,10 +261,12 @@ class SettingsScreen extends ConsumerWidget {
               _ColorThemePickerTile(
                 selectedPalette: settings.themePalette,
                 dynamicColorsEnabled: settings.dynamicColors,
-                onSelect:
-                    (palette) => ref
-                        .read(settingsProvider.notifier)
-                        .setThemePalette(palette),
+                onSelect: (palette) {
+                  unawaited(
+                    ref.read(settingsProvider).haptics.triggerUiInteraction(),
+                  );
+                  ref.read(settingsProvider.notifier).setThemePalette(palette);
+                },
               ),
               SwitchListTile(
                 secondary: Icon(Icons.nightlight_outlined, color: iconColor),
@@ -304,6 +308,37 @@ class SettingsScreen extends ConsumerWidget {
           ),
 
           const PlaybackSettingsSection(),
+
+          // Vibration Feedback Section
+          SettingsSection(
+            title: 'Vibration Feedback',
+            children: [
+              SwitchListTile(
+                key: const ValueKey('haptics_master_switch'),
+                secondary: Icon(Icons.vibration_rounded, color: iconColor),
+                title: const Text(
+                  'Vibration feedback',
+                  style: TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+                ),
+                subtitle: Text(
+                  'Haptic response for gestures and controls',
+                  style: TextStyle(color: subColor, fontSize: 12),
+                ),
+                value: settings.haptics.enabled,
+                onChanged:
+                    (val) => ref
+                        .read(settingsProvider.notifier)
+                        .setHaptics(settings.haptics.copyWith(enabled: val)),
+              ),
+              _HapticPlacesTile(
+                haptics: settings.haptics,
+                onChanged:
+                    (updated) => ref
+                        .read(settingsProvider.notifier)
+                        .setHaptics(updated),
+              ),
+            ],
+          ),
 
           // Download Section
           SettingsSection(
@@ -672,6 +707,181 @@ class _ColorThemePickerTileState extends State<_ColorThemePickerTile> {
                             );
                           }).toList(),
                     ),
+                  )
+                  : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+}
+
+class _HapticPlacesTile extends StatefulWidget {
+  const _HapticPlacesTile({
+    required this.haptics,
+    required this.onChanged,
+  });
+
+  final HapticPreferences haptics;
+  final ValueChanged<HapticPreferences> onChanged;
+
+  @override
+  State<_HapticPlacesTile> createState() => _HapticPlacesTileState();
+}
+
+class _HapticPlacesTileState extends State<_HapticPlacesTile> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final haptics = widget.haptics;
+    final subColor = scheme.onSurfaceVariant;
+    final subtitleText =
+        haptics.enabled
+            ? '${haptics.activePlaceCount} of 5 places enabled'
+            : 'All disabled';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          key: const ValueKey('haptics_places_toggle'),
+          leading: Icon(Icons.tune_rounded, color: subColor),
+          title: const Text(
+            'Per-action vibration',
+            style: TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+          ),
+          subtitle: Text(
+            subtitleText,
+            style: TextStyle(color: subColor, fontSize: 12),
+          ),
+          trailing: AnimatedRotation(
+            turns: _expanded ? 0.5 : 0.0,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            child: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: subColor,
+            ),
+          ),
+          onTap: () => setState(() => _expanded = !_expanded),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child:
+              _expanded
+                  ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SwitchListTile(
+                        key: const ValueKey('haptics_player_minimize'),
+                        title: const Text(
+                          'Player swipe-down minimize',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Vibrate when minimizing the video player',
+                          style: TextStyle(color: subColor, fontSize: 12),
+                        ),
+                        value: haptics.playerMinimize,
+                        onChanged:
+                            haptics.enabled
+                                ? (val) => widget.onChanged(
+                                  haptics.copyWith(playerMinimize: val),
+                                )
+                                : null,
+                      ),
+                      SwitchListTile(
+                        key: const ValueKey('haptics_player_seek'),
+                        title: const Text(
+                          'Player seek & scrub bar',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Double-tap skip and bottom scrub bar',
+                          style: TextStyle(color: subColor, fontSize: 12),
+                        ),
+                        value: haptics.playerSeek,
+                        onChanged:
+                            haptics.enabled
+                                ? (val) => widget.onChanged(
+                                  haptics.copyWith(playerSeek: val),
+                                )
+                                : null,
+                      ),
+                      SwitchListTile(
+                        key: const ValueKey('haptics_player_controls'),
+                        title: const Text(
+                          'Player 2× hold & screen lock',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Long-press 2× speed and lock controls',
+                          style: TextStyle(color: subColor, fontSize: 12),
+                        ),
+                        value: haptics.playerControls,
+                        onChanged:
+                            haptics.enabled
+                                ? (val) => widget.onChanged(
+                                  haptics.copyWith(playerControls: val),
+                                )
+                                : null,
+                      ),
+                      SwitchListTile(
+                        key: const ValueKey('haptics_download_actions'),
+                        title: const Text(
+                          'Download & queue actions',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Starting, pausing, and clearing downloads',
+                          style: TextStyle(color: subColor, fontSize: 12),
+                        ),
+                        value: haptics.downloadActions,
+                        onChanged:
+                            haptics.enabled
+                                ? (val) => widget.onChanged(
+                                  haptics.copyWith(downloadActions: val),
+                                )
+                                : null,
+                      ),
+                      SwitchListTile(
+                        key: const ValueKey('haptics_ui_interactions'),
+                        title: const Text(
+                          'Paste & UI interactions',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Clipboard paste and theme selection',
+                          style: TextStyle(color: subColor, fontSize: 12),
+                        ),
+                        value: haptics.uiInteractions,
+                        onChanged:
+                            haptics.enabled
+                                ? (val) => widget.onChanged(
+                                  haptics.copyWith(uiInteractions: val),
+                                )
+                                : null,
+                      ),
+                    ],
                   )
                   : const SizedBox.shrink(),
         ),
