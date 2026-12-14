@@ -1,12 +1,16 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/utils/file_utils.dart';
 import '../../../../shared/widgets/completed_media_tile.dart';
 import '../../../../core/utils/url_parser.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
+import '../../data/services/download_registry.dart';
 import '../../domain/entities/download_task.dart';
 import '../../domain/enums/download_status.dart';
 import '../providers/download_progress_provider.dart';
@@ -319,11 +323,48 @@ class DownloadTile extends StatelessWidget {
     );
   }
 
+  static String? _effectiveSourceUrl(DownloadTask task) {
+    return DownloadRecord.resolveSourceUrl(
+      sourceUrl: task.mediaInfo.sourceUrl,
+      platform: task.mediaInfo.platform,
+      mediaId: task.mediaInfo.id,
+    );
+  }
+
+  Future<void> _copyOriginalUrl(BuildContext context, String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (context.mounted) {
+      try {
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(settingsProvider).haptics.triggerUiInteraction();
+      } catch (_) {}
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Original video URL copied'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openOriginalUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return;
+    }
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
   Widget _buildCompletedTrailingControls(
     BuildContext context,
     DownloadTask currentTask,
   ) {
     final theme = Theme.of(context);
+    final originalUrl = _effectiveSourceUrl(currentTask);
 
     return PopupMenuButton<String>(
       icon: Icon(
@@ -344,6 +385,11 @@ class DownloadTile extends StatelessWidget {
           case 'share':
             onShare?.call(currentTask);
             break;
+          case 'copyUrl':
+            if (originalUrl != null) {
+              _copyOriginalUrl(context, originalUrl);
+            }
+            break;
           case 'details':
             _showDetailsDialog(context, currentTask);
             break;
@@ -360,7 +406,9 @@ class DownloadTile extends StatelessWidget {
                 children: [
                   Icon(Icons.open_in_new_rounded, size: 20),
                   SizedBox(width: 12),
-                  Text('Open with'),
+                  Flexible(
+                    child: Text('Open with', overflow: TextOverflow.ellipsis),
+                  ),
                 ],
               ),
             ),
@@ -368,19 +416,39 @@ class DownloadTile extends StatelessWidget {
               value: 'share',
               child: Row(
                 children: [
-                  Icon(Icons.share_outlined, size: 20),
+                  Icon(Icons.share_rounded, size: 20),
                   SizedBox(width: 12),
-                  Text('Share'),
+                  Flexible(
+                    child: Text('Share', overflow: TextOverflow.ellipsis),
+                  ),
                 ],
               ),
             ),
+            if (originalUrl != null)
+              const PopupMenuItem(
+                value: 'copyUrl',
+                child: Row(
+                  children: [
+                    Icon(Icons.link_rounded, size: 20),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        'Copy Original URL',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const PopupMenuItem(
               value: 'details',
               child: Row(
                 children: [
                   Icon(Icons.info_outline_rounded, size: 20),
                   SizedBox(width: 12),
-                  Text('Details'),
+                  Flexible(
+                    child: Text('Details', overflow: TextOverflow.ellipsis),
+                  ),
                 ],
               ),
             ),
@@ -394,9 +462,12 @@ class DownloadTile extends StatelessWidget {
                     color: theme.colorScheme.error,
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    'Delete',
-                    style: TextStyle(color: theme.colorScheme.error),
+                  Flexible(
+                    child: Text(
+                      'Delete',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
                   ),
                 ],
               ),
@@ -409,6 +480,13 @@ class DownloadTile extends StatelessWidget {
     final theme = Theme.of(context);
     final fileName =
         task.filePath?.split(Platform.pathSeparator).last ?? 'Unknown';
+    final originalUrl = _effectiveSourceUrl(task);
+    final parsedOriginalUri =
+        originalUrl != null ? Uri.tryParse(originalUrl) : null;
+    final canOpenOriginal =
+        parsedOriginalUri != null &&
+        (parsedOriginalUri.scheme == 'http' ||
+            parsedOriginalUri.scheme == 'https');
 
     showDialog<void>(
       context: context,
@@ -457,10 +535,60 @@ class DownloadTile extends StatelessWidget {
                   task.mediaInfo.platform.name.toUpperCase(),
                   theme,
                 ),
+                if (originalUrl != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Original Video URL',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  SelectableText(
+                    originalUrl,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                        ),
+                        onPressed: () => _copyOriginalUrl(context, originalUrl),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('Copy URL'),
+                      ),
+                      if (canOpenOriginal)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: () => _openOriginalUrl(originalUrl),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                          label: const Text('Open'),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
           actionsAlignment: MainAxisAlignment.end,
+          actionsPadding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),

@@ -16,6 +16,12 @@ abstract class BaseExtractor {
   /// Extracts playlist metadata and videos if the URL is a playlist.
   Future<PlaylistInfo?> extractPlaylist(String url) async => null;
 
+  /// Streams playlist snapshots progressively as videos are loaded.
+  Stream<PlaylistInfo> streamPlaylist(String url) async* {
+    final playlist = await extractPlaylist(url);
+    if (playlist != null) yield playlist;
+  }
+
   /// Releases any underlying network or system resources.
   void close() {}
 }

@@ -292,4 +292,45 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'displays ready items before loading skeletons and failed items without mutating state order',
+    (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          extractorFactoryProvider.overrideWithValue(
+            ExtractorFactory(extractors: [BatchTestExtractor()]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: BatchDownloadScreen()),
+        ),
+      );
+      final controller = container.read(batchPreparationProvider.notifier);
+      controller.paste(
+        'not-a-url https://youtu.be/video0',
+      );
+      await controller.check();
+      await tester.pumpAndSettle();
+
+      // Controller state retains insertion order (failed at 0, ready at 1)
+      expect(controller.state.items.first.status, BatchItemStatus.failed);
+      expect(controller.state.items.last.status, BatchItemStatus.ready);
+
+      // Visual order puts ready item above failed item
+      final readyRect = tester.getRect(
+        find.byKey(ValueKey('batch_item_${controller.state.items.last.id}')),
+      );
+      final failedRect = tester.getRect(
+        find.byKey(ValueKey('batch_item_${controller.state.items.first.id}')),
+      );
+      expect(readyRect.top, lessThan(failedRect.top));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

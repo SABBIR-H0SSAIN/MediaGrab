@@ -69,15 +69,41 @@ class _FakeVideoClient extends VideoClient {
   }
 }
 
+class _FakePlaylistClient extends PlaylistClient {
+  int getCallCount = 0;
+  int getVideosCallCount = 0;
+  final Future<Playlist> Function(dynamic id)? getHandler;
+
+  _FakePlaylistClient({this.getHandler}) : super(YoutubeHttpClient());
+
+  @override
+  Future<Playlist> get(dynamic id) async {
+    getCallCount++;
+    if (getHandler != null) return getHandler!(id);
+    throw YoutubeExplodeException('Playlist scrape failed');
+  }
+
+  @override
+  Stream<Video> getVideos(dynamic id) {
+    getVideosCallCount++;
+    return const Stream.empty();
+  }
+}
+
 class _FakeYoutubeExplode extends YoutubeExplode {
   final VideoClient _mockVideos;
+  final PlaylistClient? _mockPlaylists;
 
-  _FakeYoutubeExplode({required VideoClient videos})
-      : _mockVideos = videos,
-        super();
+  _FakeYoutubeExplode({required VideoClient videos, PlaylistClient? playlists})
+    : _mockVideos = videos,
+      _mockPlaylists = playlists,
+      super();
 
   @override
   VideoClient get videos => _mockVideos;
+
+  @override
+  PlaylistClient get playlists => _mockPlaylists ?? super.playlists;
 }
 
 class _MockHttpClientAdapter implements HttpClientAdapter {
@@ -302,6 +328,7 @@ void main() {
       expect(info.uploader, 'Rick Astley');
       expect(info.thumbnailUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
       expect(info.platform, PlatformType.youtube);
+      expect(info.sourceUrl, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
 
       fallbackExtractor.close();
     });
@@ -748,6 +775,229 @@ void main() {
         expect(videoStreams, hasLength(1));
         expect(videoStreams.first.isVideoOnly, isFalse);
         expect(videoStreams.first.url, contains('itag=18'));
+
+        ytExtractor.close();
+      },
+    );
+  });
+
+  group('YoutubeExtractor - Resilient Playlist Streaming & VisionOS Hint', () {
+    test(
+      'falls back to Innertube browse with pageHeaderRenderer, empty channelId, pagination, and caches across calls',
+      () async {
+        final fakePlaylists = _FakePlaylistClient(
+          getHandler: (_) => throw YoutubeExplodeException('pageHeaderRenderer unsupported'),
+        );
+        final fakeStreams = _FakeStreamClient(
+          getManifestHandler: (id) async => _createTestManifest(videoId: id.toString()),
+        );
+        final fakeYt = _FakeYoutubeExplode(
+          videos: _FakeVideoClient(streamsClient: fakeStreams),
+          playlists: fakePlaylists,
+        );
+
+        var browseCalls = 0;
+        final dio = Dio()
+          ..httpClientAdapter = _MockHttpClientAdapter((options) async {
+            expect(options.path, contains('youtubei/v1/browse'));
+            browseCalls++;
+            final reqData = options.data as Map<String, dynamic>;
+            if (reqData.containsKey('browseId')) {
+              expect(reqData['browseId'], 'VLPLtest123');
+              return ResponseBody.fromString(
+                jsonEncode({
+                  'header': {
+                    'pageHeaderRenderer': {
+                      'pageTitle': 'My Resilient Playlist',
+                      'content': {
+                        'pageHeaderViewModel': {
+                          'metadata': {
+                            'contentMetadataViewModel': {
+                              'metadataRows': [
+                                {
+                                  'metadataParts': [
+                                    {'text': {'content': 'by Test Channel'}},
+                                    {'text': {'content': '2 videos'}},
+                                  ],
+                                },
+                              ],
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  'contents': {
+                    'playlistVideoRenderer': {
+                      'videoId': 'vid00000001',
+                      'title': {'runs': [{'text': 'Video One (no channelId)'}]},
+                      'shortBylineText': {'runs': [{'text': 'Creator One'}]},
+                      'lengthSeconds': '185',
+                      'thumbnail': {
+                        'thumbnails': [
+                          {'url': 'https://i.ytimg.com/vi/vid00000001/hqdefault.jpg', 'width': 480},
+                        ],
+                      },
+                    },
+                    'continuationItemRenderer': {
+                      'continuationEndpoint': {
+                        'continuationCommand': {'token': 'page_2_token'},
+                      },
+                    },
+                  },
+                }),
+                200,
+                headers: {
+                  Headers.contentTypeHeader: [Headers.jsonContentType],
+                },
+              );
+            } else {
+              expect(reqData['continuation'], 'page_2_token');
+              return ResponseBody.fromString(
+                jsonEncode({
+                  'onResponseReceivedActions': [
+                    {
+                      'playlistVideoRenderer': {
+                        'videoId': 'vid00000002',
+                        'title': {'simpleText': 'Video Two'},
+                        'lengthText': {'simpleText': '4:10'},
+                      },
+                    },
+                  ],
+                }),
+                200,
+                headers: {
+                  Headers.contentTypeHeader: [Headers.jsonContentType],
+                },
+              );
+            }
+          });
+
+        final ytExtractor = YoutubeExtractor(youtubeExplode: fakeYt, dio: dio);
+        const url = 'https://www.youtube.com/playlist?list=PLtest123';
+
+        final snapshots = await ytExtractor.streamPlaylist(url).toList();
+        expect(snapshots.length, greaterThanOrEqualTo(2));
+        expect(snapshots.first.videos.length, 1);
+        expect(snapshots.last.title, 'My Resilient Playlist');
+        expect(snapshots.last.author, 'Test Channel');
+        expect(snapshots.last.videoCount, 2);
+        expect(snapshots.last.videos.length, 2);
+        expect(snapshots.last.videos[0].sourceUrl, 'https://www.youtube.com/watch?v=vid00000001');
+        expect(snapshots.last.videos[0].duration, const Duration(seconds: 185));
+        expect(snapshots.last.videos[1].duration, const Duration(minutes: 4, seconds: 10));
+        expect(browseCalls, 2);
+
+        // Subsequent extractInfo, extractPlaylist, and getStreams reuse cache without extra browse calls!
+        final info = await ytExtractor.extractInfo(url);
+        expect(info.id, 'vid00000001');
+        final cachedPlaylist = await ytExtractor.extractPlaylist(url);
+        expect(cachedPlaylist?.videos.length, 2);
+        final streams = await ytExtractor.getStreams(url);
+        expect(streams, isNotEmpty);
+        expect(browseCalls, 2);
+        expect(fakePlaylists.getCallCount, 1);
+
+        ytExtractor.close();
+      },
+    );
+
+    test(
+      'falls back to Innertube next for RD Mix playlists',
+      () async {
+        final fakePlaylists = _FakePlaylistClient(
+          getHandler: (_) => throw YoutubeExplodeException('Mix unsupported'),
+        );
+        final fakeYt = _FakeYoutubeExplode(
+          videos: _FakeVideoClient(),
+          playlists: fakePlaylists,
+        );
+
+        final dio = Dio()
+          ..httpClientAdapter = _MockHttpClientAdapter((options) async {
+            expect(options.path, contains('youtubei/v1/next'));
+            final reqData = options.data as Map<String, dynamic>;
+            expect(reqData['playlistId'], 'RDMM12345');
+            expect(reqData['videoId'], 'dQw4w9WgXcQ');
+            return ResponseBody.fromString(
+              jsonEncode({
+                'contents': {
+                  'playlistPanelRenderer': {
+                    'title': 'My Mix',
+                    'ownerName': {'simpleText': 'YouTube'},
+                    'contents': [
+                      {
+                        'playlistPanelVideoRenderer': {
+                          'videoId': 'dQw4w9WgXcQ',
+                          'title': {'simpleText': 'Mix Track 1'},
+                          'shortBylineText': {'simpleText': 'Artist 1'},
+                          'lengthText': {'simpleText': '3:32'},
+                        },
+                      },
+                    ],
+                  },
+                },
+              }),
+              200,
+              headers: {
+                Headers.contentTypeHeader: [Headers.jsonContentType],
+              },
+            );
+          });
+
+        final ytExtractor = YoutubeExtractor(youtubeExplode: fakeYt, dio: dio);
+        final playlist = await ytExtractor.extractPlaylist(
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDMM12345',
+        );
+        expect(playlist, isNotNull);
+        expect(playlist!.title, 'My Mix');
+        expect(playlist.videos, hasLength(1));
+        expect(playlist.videos.first.title, 'Mix Track 1');
+        expect(playlist.videos.first.sourceUrl, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+
+        ytExtractor.close();
+      },
+    );
+
+    test(
+      'remembers VisionOS fast-path after default fails and resets on clearCache',
+      () async {
+        final fakeStreams = _FakeStreamClient(
+          detailedHandler: (id, ytClients, requireWatchPage) async {
+            if (ytClients == null) {
+              throw YoutubeExplodeException('Default failed');
+            }
+            final name = ytClients.first.payload['context']['client']['clientName'];
+            if (name == 'VISIONOS') {
+              return _createTestManifest(videoId: id.toString());
+            }
+            throw StateError('Unexpected client $name');
+          },
+        );
+        final fakeYt = _FakeYoutubeExplode(
+          videos: _FakeVideoClient(streamsClient: fakeStreams),
+        );
+        final ytExtractor = YoutubeExtractor(youtubeExplode: fakeYt);
+
+        // Video 1: tries default (fails), then VISIONOS (succeeds & sets hint).
+        await ytExtractor.getStreams('https://www.youtube.com/watch?v=videoOne123');
+        expect(fakeStreams.calls, [
+          (clients: null, requireWatchPage: false),
+          (clients: 'VISIONOS', requireWatchPage: false),
+        ]);
+
+        // Video 2: tries VISIONOS FIRST!
+        await ytExtractor.getStreams('https://www.youtube.com/watch?v=videoTwo456');
+        expect(fakeStreams.calls.last, (clients: 'VISIONOS', requireWatchPage: false));
+        expect(fakeStreams.getManifestCallCount, 3);
+
+        // clearCache resets _preferVisionOs back to false.
+        YoutubeExtractor.clearCache();
+        await ytExtractor.getStreams('https://www.youtube.com/watch?v=videoThr789');
+        expect(fakeStreams.calls.sublist(3), [
+          (clients: null, requireWatchPage: false),
+          (clients: 'VISIONOS', requireWatchPage: false),
+        ]);
 
         ytExtractor.close();
       },

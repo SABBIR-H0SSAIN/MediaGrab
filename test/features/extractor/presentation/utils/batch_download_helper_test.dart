@@ -320,6 +320,113 @@ void main() {
       expect(queued!.single.selectedStream.url, 'https://cdn.example/short1080');
     },
   );
+
+  testWidgets(
+    'selects container-compatible companion audio and honors preferredQuality',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final extractor = _CodecCompanionExtractor();
+      final engine = DownloadEngine(
+        customDownloadExecution:
+            ({
+              required task,
+              required stream,
+              required targetPath,
+              required onProgress,
+              required onComplete,
+              required onError,
+            }) async {},
+      );
+      addTearDown(engine.dispose);
+      List<DownloadTask>? queued;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            extractorFactoryProvider.overrideWithValue(
+              ExtractorFactory(extractors: [extractor]),
+            ),
+            downloadEngineProvider.overrideWithValue(engine),
+            connectivityProvider.overrideWithValue(null),
+          ],
+          child: MaterialApp(
+            home: Consumer(
+              builder:
+                  (context, ref, _) => TextButton(
+                    onPressed: () async {
+                      queued = await enqueueBatchMediaDownloads(
+                        ref: ref,
+                        targetDirectory: '/tmp',
+                        preferredQuality: '720p',
+                        videos: const [
+                          MediaInfo(
+                            id: 'vid_mp4',
+                            title: 'MP4 Video',
+                            thumbnailUrl: '',
+                            duration: Duration.zero,
+                            uploader: 'Creator',
+                            platform: PlatformType.youtube,
+                          ),
+                        ],
+                      );
+                    },
+                    child: const Text('Queue Compat'),
+                  ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Queue Compat'));
+      await tester.pumpAndSettle();
+
+      expect(queued, hasLength(1));
+      expect(queued!.single.selectedStream.qualityLabel, '720p');
+      expect(queued!.single.mediaInfo.sourceUrl, 'https://www.youtube.com/watch?v=vid_mp4');
+    },
+  );
+}
+
+class _CodecCompanionExtractor extends BaseExtractor {
+  @override
+  bool canHandle(String url) => true;
+  @override
+  Future<MediaInfo> extractInfo(String url) => throw UnimplementedError();
+  @override
+  Future<List<StreamInfo>> getStreams(String url) async => const [
+    StreamInfo(
+      url: 'https://cdn.example/1080.mp4',
+      qualityLabel: '1080p',
+      codec: 'avc1',
+      container: 'mp4',
+      videoHeight: 1080,
+      isVideoOnly: true,
+    ),
+    StreamInfo(
+      url: 'https://cdn.example/720.mp4',
+      qualityLabel: '720p',
+      codec: 'avc1',
+      container: 'mp4',
+      videoHeight: 720,
+      isVideoOnly: true,
+    ),
+    StreamInfo(
+      url: 'https://cdn.example/audio_opus.webm',
+      qualityLabel: '160 kbps',
+      codec: 'opus',
+      container: 'webm',
+      bitrate: 160000,
+      isAudioOnly: true,
+    ),
+    StreamInfo(
+      url: 'https://cdn.example/audio_aac.m4a',
+      qualityLabel: '128 kbps',
+      codec: 'mp4a.40.2',
+      container: 'm4a',
+      bitrate: 128000,
+      isAudioOnly: true,
+    ),
+  ];
 }
 
 class _PortraitExtractor extends BaseExtractor {

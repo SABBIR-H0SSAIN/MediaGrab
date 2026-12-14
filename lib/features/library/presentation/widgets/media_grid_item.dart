@@ -1,9 +1,13 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/utils/file_utils.dart';
 import '../../../../core/utils/url_parser.dart';
+import '../../../downloads/data/services/download_registry.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../providers/library_provider.dart';
 
 /// Grid item widget representing a downloaded media file with 16:9 thumbnail,
@@ -29,12 +33,48 @@ class MediaGridItem extends ConsumerWidget {
   final VoidCallback? onInfo;
   final VoidCallback? onActions;
 
+  String? _effectiveSourceUrl() {
+    return DownloadRecord.resolveSourceUrl(
+      sourceUrl: item.sourceUrl,
+      platform: item.platform,
+      mediaId: item.id,
+    );
+  }
+
+  Future<void> _copyOriginalUrl(
+    BuildContext context,
+    WidgetRef ref,
+    String url,
+  ) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    ref.read(settingsProvider).haptics.triggerUiInteraction();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Original video URL copied'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openOriginalUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return;
+    }
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
   void _showActionsBottomSheet(BuildContext context, WidgetRef ref) {
     if (onActions != null) {
       onActions!();
       return;
     }
     final theme = Theme.of(context);
+    final originalUrl = _effectiveSourceUrl();
 
     showModalBottomSheet<void>(
       context: context,
@@ -104,6 +144,15 @@ class MediaGridItem extends ConsumerWidget {
                       }
                     },
                   ),
+                  if (originalUrl != null)
+                    ListTile(
+                      leading: const Icon(Icons.link_rounded),
+                      title: const Text('Copy Original URL'),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        _copyOriginalUrl(context, ref, originalUrl);
+                      },
+                    ),
                   ListTile(
                     leading: const Icon(Icons.info_outline_rounded),
                     title: const Text('Info'),
@@ -112,7 +161,7 @@ class MediaGridItem extends ConsumerWidget {
                       if (onInfo != null) {
                         onInfo!();
                       } else {
-                        _showInfoDialog(context);
+                        _showInfoDialog(context, ref);
                       }
                     },
                   ),
@@ -190,8 +239,15 @@ class MediaGridItem extends ConsumerWidget {
     }
   }
 
-  void _showInfoDialog(BuildContext context) {
+  void _showInfoDialog(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final originalUrl = _effectiveSourceUrl();
+    final parsedOriginalUri =
+        originalUrl != null ? Uri.tryParse(originalUrl) : null;
+    final canOpenOriginal =
+        parsedOriginalUri != null &&
+        (parsedOriginalUri.scheme == 'http' ||
+            parsedOriginalUri.scheme == 'https');
 
     showDialog<void>(
       context: context,
@@ -214,9 +270,74 @@ class MediaGridItem extends ConsumerWidget {
                   _buildInfoRow('Quality', item.qualityLabel!, theme),
                 if (item.platform != PlatformType.unknown)
                   _buildInfoRow('Platform', item.platform.displayName, theme),
+                if (originalUrl != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Original Video URL',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        SelectableText(
+                          originalUrl,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                              ),
+                              onPressed:
+                                  () => _copyOriginalUrl(
+                                    context,
+                                    ref,
+                                    originalUrl,
+                                  ),
+                              icon: const Icon(Icons.copy_rounded, size: 16),
+                              label: const Text('Copy URL'),
+                            ),
+                            if (canOpenOriginal)
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                onPressed: () => _openOriginalUrl(originalUrl),
+                                icon: const Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Open'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
+          actionsAlignment: MainAxisAlignment.end,
+          actionsPadding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),

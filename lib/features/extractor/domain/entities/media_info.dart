@@ -12,6 +12,7 @@ class MediaInfo extends Equatable {
   final DateTime? uploadDate;
   final int? viewCount;
   final String? description;
+  final String? sourceUrl;
 
   const MediaInfo({
     required this.id,
@@ -23,7 +24,34 @@ class MediaInfo extends Equatable {
     this.uploadDate,
     this.viewCount,
     this.description,
+    this.sourceUrl,
   });
+
+  MediaInfo copyWith({
+    String? id,
+    String? title,
+    String? thumbnailUrl,
+    Duration? duration,
+    String? uploader,
+    PlatformType? platform,
+    DateTime? uploadDate,
+    int? viewCount,
+    String? description,
+    String? sourceUrl,
+  }) {
+    return MediaInfo(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      duration: duration ?? this.duration,
+      uploader: uploader ?? this.uploader,
+      platform: platform ?? this.platform,
+      uploadDate: uploadDate ?? this.uploadDate,
+      viewCount: viewCount ?? this.viewCount,
+      description: description ?? this.description,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
+    );
+  }
 
   /// Formatted duration string (e.g. "3:45" or "1:12:30").
   String get formattedDuration {
@@ -64,5 +92,6 @@ class MediaInfo extends Equatable {
     uploadDate,
     viewCount,
     description,
+    sourceUrl,
   ];
 }

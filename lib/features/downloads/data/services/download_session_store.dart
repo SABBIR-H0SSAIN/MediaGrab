@@ -62,6 +62,9 @@ class DownloadSessionStore {
     'duration': task.mediaInfo.duration.inMilliseconds,
     'uploader': task.mediaInfo.uploader,
     'platform': task.mediaInfo.platform.name,
+    if (task.mediaInfo.sourceUrl != null &&
+        task.mediaInfo.sourceUrl!.trim().isNotEmpty)
+      'sourceUrl': task.mediaInfo.sourceUrl!.trim(),
     'stream': streamJson(task.selectedStream),
     'status': task.status.name,
     'progress': task.progress,
@@ -81,6 +84,7 @@ class DownloadSessionStore {
       duration: Duration(milliseconds: json['duration'] as int),
       uploader: json['uploader'] as String,
       platform: PlatformType.values.byName(json['platform'] as String),
+      sourceUrl: json['sourceUrl'] as String?,
     ),
     selectedStream: readStream(json['stream'] as Map<String, dynamic>),
     status: DownloadStatus.values.byName(json['status'] as String),

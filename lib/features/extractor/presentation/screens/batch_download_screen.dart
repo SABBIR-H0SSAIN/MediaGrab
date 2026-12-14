@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shimmer/shimmer.dart';
 import '../../../../core/utils/file_utils.dart';
 import '../../../../core/utils/media_error_message.dart';
 import '../../../../shared/widgets/media_link_field.dart';
@@ -496,6 +497,11 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
           (interrupted
               ? 'Interrupted download. Retry to check the link again.'
               : null);
+      final isLoadingSkeleton =
+          !active &&
+          item.media == null &&
+          (item.status == BatchItemStatus.draft ||
+              item.status == BatchItemStatus.checking);
       return Card(
         key: ValueKey('batch_item_${item.id}'),
         margin: const EdgeInsets.only(bottom: 12),
@@ -512,7 +518,83 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                 (context, constraints) => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    if (isLoadingSkeleton)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Shimmer.fromColors(
+                            baseColor: colors.surfaceContainerHighest,
+                            highlightColor: colors.surfaceContainer,
+                            child: Container(
+                              width: constraints.maxWidth < 300 ? 88 : 104,
+                              height: 72,
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Shimmer.fromColors(
+                                  baseColor: colors.surfaceContainerHighest,
+                                  highlightColor: colors.surfaceContainer,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        height: 14,
+                                        width: double.infinity,
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceContainerHighest,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Container(
+                                        height: 14,
+                                        width: 140,
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceContainerHighest,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        height: 11,
+                                        width: 96,
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceContainerHighest,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  status,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         SizedBox(
@@ -1008,6 +1090,30 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
     final batch = ref.watch(batchPreparationProvider);
     final colors = Theme.of(context).colorScheme;
     final items = batch.items.where((i) => i.url.trim().isNotEmpty).toList();
+    // Ready-first stable visual partition (does not mutate controller state):
+    // 1) ready / active / completed -> 2) checking / queued -> 3) failed / cancelled / interrupted
+    final readyOrActiveItems = <BatchItem>[];
+    final loadingItems = <BatchItem>[];
+    final failedItems = <BatchItem>[];
+    for (final i in items) {
+      final isFailedOrInterrupted =
+          i.status == BatchItemStatus.failed ||
+          (i.taskId != null && i.task == null) ||
+          (i.task?.status.isFailed ?? false) ||
+          (i.task?.status.isCancelled ?? false);
+      if (isFailedOrInterrupted) {
+        failedItems.add(i);
+      } else if (i.taskId != null || i.status == BatchItemStatus.ready) {
+        readyOrActiveItems.add(i);
+      } else {
+        loadingItems.add(i);
+      }
+    }
+    final orderedItems = <BatchItem>[
+      ...readyOrActiveItems,
+      ...loadingItems,
+      ...failedItems,
+    ];
     final taskItems = items.where((i) => i.taskId != null).toList();
     final active = taskItems.isNotEmpty;
     final controllable = taskItems.any(
@@ -1170,7 +1276,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                             ),
                           ),
                           if (items.isNotEmpty)
-                            TextButton(
+                            TextButton.icon(
                               onPressed:
                                   items.isEmpty || _submitting
                                       ? null
@@ -1178,7 +1284,11 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                               style: TextButton.styleFrom(
                                 foregroundColor: colors.onSurfaceVariant,
                               ),
-                              child: const Text('Clear All'),
+                              icon: const Icon(
+                                Icons.clear_all_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Clear All'),
                             ),
                         ],
                       ),
@@ -1195,13 +1305,14 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
                       if (failed.length > 1)
                         Align(
                           alignment: Alignment.centerLeft,
-                          child: TextButton(
+                          child: TextButton.icon(
                             onPressed: () async {
                               for (final item in failed) {
                                 await _retry(item);
                               }
                             },
-                            child: const Text('Retry All Failed'),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Retry All Failed'),
                           ),
                         ),
                     ],
@@ -1285,8 +1396,8 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 sliver: SliverList.builder(
-                  itemCount: items.length,
-                  itemBuilder: (_, index) => _card(items[index]),
+                  itemCount: orderedItems.length,
+                  itemBuilder: (_, index) => _card(orderedItems[index]),
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 16)),

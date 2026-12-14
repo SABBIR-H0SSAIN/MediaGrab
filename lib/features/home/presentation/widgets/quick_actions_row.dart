@@ -425,7 +425,7 @@ class _PlaylistLinkDialogState extends State<_PlaylistLinkDialog> {
     final uri = Uri.tryParse(url.contains('://') ? url : 'https://$url');
     if (uri == null ||
         detectPlatform(url) != PlatformType.youtube ||
-        (uri.queryParameters['list']?.isEmpty ?? true)) {
+        (uri.queryParameters['list']?.trim().isEmpty ?? true)) {
       setState(() => _error = 'Enter a YouTube link containing a playlist.');
       return;
     }

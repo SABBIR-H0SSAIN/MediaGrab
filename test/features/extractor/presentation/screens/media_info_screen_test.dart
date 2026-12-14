@@ -372,6 +372,9 @@ void main() {
         findsOneWidget,
       );
 
+      // Verify inline playlist row is rendered directly on the screen
+      expect(find.text('Track 2 in Playlist'), findsOneWidget);
+
       // Tap "Select Videos to Download"
       final selectVideosBtn = find.widgetWithText(
         FilledButton,
@@ -386,7 +389,13 @@ void main() {
 
       // Verify PlaylistSelectorSheet opens
       expect(find.byType(PlaylistSelectorSheet), findsOneWidget);
-      expect(find.text('Track 2 in Playlist'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PlaylistSelectorSheet),
+          matching: find.text('Track 2 in Playlist'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 
@@ -599,6 +608,67 @@ void main() {
       expect(find.text('Ready · 1080p, 720p & Audio'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'pure playlist URL streams videos progressively with skeletons and hides single-video Download Options',
+    (tester) async {
+      const playlistUrl = 'https://www.youtube.com/playlist?list=PLstream123';
+      final streamController = StreamController<PlaylistInfo?>();
+      final futureCompleter = Completer<PlaylistInfo?>();
+      addTearDown(streamController.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            extractorFactoryProvider.overrideWithValue(
+              ExtractorFactory(extractors: [_BatchExtractor()]),
+            ),
+            playlistStreamProvider(
+              playlistUrl,
+            ).overrideWith((ref) => streamController.stream),
+            playlistProvider(
+              playlistUrl,
+            ).overrideWith((ref) => futureCompleter.future),
+          ],
+          child: const MaterialApp(home: MediaInfoScreen(url: playlistUrl)),
+        ),
+      );
+      await tester.pump();
+
+      // Before first page arrives, skeletons are visible and single-video options are absent
+      expect(find.byType(Shimmer), findsWidgets);
+      expect(find.text('Download Options'), findsNothing);
+
+      // Page 1 arrives while more pages are still loading
+      streamController.add(
+        PlaylistInfo(
+          id: 'PLstream123',
+          title: 'Streaming Mix',
+          author: 'DJ Test',
+          videoCount: 2,
+          videos: [sampleMedia],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Streaming Mix'), findsOneWidget);
+      expect(find.text('Sample Video Title'), findsOneWidget);
+      expect(find.text('Loading more videos…'), findsOneWidget);
+      expect(find.byType(Shimmer), findsOneWidget);
+      expect(find.text('Download Options'), findsNothing);
+
+      // Final page completes
+      streamController.add(samplePlaylist);
+      futureCompleter.complete(samplePlaylist);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Track 2 in Playlist'), findsOneWidget);
+      expect(find.text('Loading more videos…'), findsNothing);
+      expect(find.text('2 / 2 selected'), findsOneWidget);
     },
   );
 }

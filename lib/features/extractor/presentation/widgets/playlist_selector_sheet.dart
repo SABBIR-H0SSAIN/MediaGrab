@@ -352,12 +352,12 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                                         ),
                                       ),
                                       const SizedBox(width: 8),
-                                      // Video Thumbnail with Duration badge
+                                      // Video Thumbnail with Duration badge (16:9 YouTube style)
                                       ClipRRect(
                                         borderRadius: BorderRadius.circular(8),
                                         child: SizedBox(
-                                          width: 84,
-                                          height: 48,
+                                          width: 104,
+                                          height: 58,
                                           child: Stack(
                                             fit: StackFit.expand,
                                             children: [
@@ -407,20 +407,20 @@ class _PlaylistSelectorSheetState extends ConsumerState<PlaylistSelectorSheet> {
                                               if (video.duration >
                                                   Duration.zero)
                                                 Positioned(
-                                                  bottom: 2,
-                                                  right: 2,
+                                                  bottom: 4,
+                                                  right: 4,
                                                   child: Container(
                                                     padding:
                                                         const EdgeInsets.symmetric(
-                                                          horizontal: 4,
-                                                          vertical: 1,
+                                                          horizontal: 5,
+                                                          vertical: 1.5,
                                                         ),
                                                     decoration: BoxDecoration(
                                                       color: theme
                                                           .colorScheme
                                                           .scrim
                                                           .withValues(
-                                                            alpha: 0.78,
+                                                            alpha: 0.82,
                                                           ),
                                                       borderRadius:
                                                           BorderRadius.circular(

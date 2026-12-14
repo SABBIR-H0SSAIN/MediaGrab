@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediagrab/core/utils/url_parser.dart';
@@ -201,10 +202,14 @@ void main() {
         // Paused task must be visible in the initial "Active" tab
         expect(find.byType(DownloadTile), findsOneWidget);
         expect(find.byType(EmptyDownloadsView), findsNothing);
-        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        final tileResumeIcon = find.descendant(
+          of: find.byType(DownloadTile),
+          matching: find.byIcon(Icons.play_arrow_rounded),
+        );
+        expect(tileResumeIcon, findsOneWidget);
 
-        // Tap Resume button
-        await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+        // Tap Resume button on the tile
+        await tester.tap(tileResumeIcon);
         await tester.pumpAndSettle();
 
         expect(
@@ -718,6 +723,137 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Pause All'), findsOneWidget);
         expect(find.text('Resume All'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Completed tab positions Clear All on the right half with clear_all_rounded icon',
+      (tester) async {
+        final completedTask = DownloadTask(
+          id: 'task-clear-pos',
+          mediaInfo: testMediaInfo,
+          selectedStream: testStreamInfo,
+          status: DownloadStatus.completed,
+          progress: 1.0,
+          createdAt: DateTime.now(),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              downloadEngineProvider.overrideWithValue(engine),
+              downloadManagerProvider.overrideWith((ref) {
+                final notifier = DownloadManagerNotifier(engine);
+                notifier.setTasks([completedTask]);
+                return notifier;
+              }),
+            ],
+            child: const MaterialApp(
+              home: DownloadsScreen(initialTab: 'completed'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final clearAllButton = find.byKey(
+          const ValueKey('downloads_clear_all_button'),
+        );
+        expect(clearAllButton, findsOneWidget);
+        expect(
+          find.descendant(
+            of: clearAllButton,
+            matching: find.byIcon(Icons.clear_all_rounded),
+          ),
+          findsOneWidget,
+        );
+
+        final screenWidth = tester.getSize(find.byType(DownloadsScreen)).width;
+        final buttonRect = tester.getRect(clearAllButton);
+        expect(buttonRect.left, greaterThan(screenWidth / 2));
+      },
+    );
+
+    testWidgets(
+      'Completed DownloadTile menu and Details dialog show and copy original video URL',
+      (tester) async {
+        String? copiedClipboardText;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                copiedClipboardText =
+                    (call.arguments as Map)['text'] as String?;
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+
+        const sourceUrl = 'https://www.youtube.com/watch?v=abc12345678';
+        final completedTask = DownloadTask(
+          id: 'task-url-1',
+          mediaInfo: testMediaInfo.copyWith(sourceUrl: sourceUrl),
+          selectedStream: testStreamInfo,
+          filePath: '/tmp/arch.mp4',
+          status: DownloadStatus.completed,
+          progress: 1.0,
+          createdAt: DateTime.now(),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              downloadEngineProvider.overrideWithValue(engine),
+              downloadManagerProvider.overrideWith((ref) {
+                final notifier = DownloadManagerNotifier(engine);
+                notifier.setTasks([completedTask]);
+                return notifier;
+              }),
+            ],
+            child: const MaterialApp(
+              home: DownloadsScreen(initialTab: 'completed'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Copy via quick popup menu action
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DownloadTile),
+            matching: find.byIcon(Icons.more_vert_rounded),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Copy Original URL'), findsOneWidget);
+        await tester.tap(find.text('Copy Original URL'));
+        await tester.pumpAndSettle();
+
+        expect(copiedClipboardText, sourceUrl);
+        expect(find.text('Original video URL copied'), findsOneWidget);
+
+        // 2. Open Details dialog and verify URL + Copy URL button
+        copiedClipboardText = null;
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DownloadTile),
+            matching: find.byIcon(Icons.more_vert_rounded),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Details'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Original Video URL'), findsOneWidget);
+        expect(find.text(sourceUrl), findsOneWidget);
+        expect(find.text('Copy URL'), findsOneWidget);
+        expect(find.text('Open'), findsOneWidget);
+
+        await tester.tap(find.text('Copy URL'));
+        await tester.pumpAndSettle();
+        expect(copiedClipboardText, sourceUrl);
       },
     );
   });

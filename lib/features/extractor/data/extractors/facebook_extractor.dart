@@ -175,6 +175,7 @@ class FacebookExtractor extends BaseExtractor {
       uploader: uploader,
       platform: PlatformType.facebook,
       description: description,
+      sourceUrl: url.trim(),
     );
   }
 

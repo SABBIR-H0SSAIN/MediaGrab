@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/utils/file_utils.dart';
 import '../../../../core/utils/media_error_message.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../domain/entities/download_task.dart';
 import '../../domain/enums/download_status.dart';
 import '../providers/download_manager_provider.dart';
@@ -274,6 +275,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     );
 
     if (confirmed == true) {
+      ref.read(settingsProvider).haptics.triggerDownloadAction();
       await ref.read(downloadManagerProvider.notifier).clearCompleted();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -308,60 +310,84 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     final theme = Theme.of(context);
     final hasActive = tasks.any((t) => t.status.isActive);
     final hasPaused = tasks.any((t) => t.status.isPaused);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: SizedBox(
-        width: double.infinity,
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            Text(
-              '${tasks.length} ${tasks.length == 1 ? 'download' : 'downloads'}',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                if (hasActive)
-                  TextButton.icon(
-                    onPressed:
-                        () =>
-                            ref
-                                .read(downloadManagerProvider.notifier)
-                                .pauseAll(),
-                    icon: const Icon(
-                      Icons.pause_circle_outline_rounded,
-                      size: 16,
-                    ),
-                    label: const Text('Pause All'),
-                  ),
-                if (hasPaused)
-                  TextButton.icon(
-                    onPressed:
-                        () => _handleTaskAction(
-                          () =>
-                              ref
-                                  .read(downloadManagerProvider.notifier)
-                                  .resumeAll(),
-                        ),
-                    icon: const Icon(
-                      Icons.play_circle_outline_rounded,
-                      size: 16,
-                    ),
-                    label: const Text('Resume All'),
-                  ),
-              ],
-            ),
-          ],
+    final countLabel = Text(
+      '${tasks.length} ${tasks.length == 1 ? 'download' : 'downloads'}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    final actionButtons = <Widget>[
+      if (hasActive)
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          ),
+          onPressed: () {
+            ref.read(settingsProvider).haptics.triggerDownloadAction();
+            ref.read(downloadManagerProvider.notifier).pauseAll();
+          },
+          icon: const Icon(Icons.pause_rounded, size: 18),
+          label: const Text('Pause All'),
         ),
+      if (hasPaused)
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          ),
+          onPressed: () {
+            ref.read(settingsProvider).haptics.triggerDownloadAction();
+            _handleTaskAction(
+              () => ref.read(downloadManagerProvider.notifier).resumeAll(),
+            );
+          },
+          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+          label: const Text('Resume All'),
+        ),
+    ];
+
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final useWrap =
+              textScale > 1.15 ||
+              (hasActive && hasPaused && constraints.maxWidth < 340);
+          if (useWrap) {
+            return SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  countLabel,
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: actionButtons,
+                  ),
+                ],
+              ),
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: countLabel),
+              if (actionButtons.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                ...actionButtons,
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -375,10 +401,10 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     final theme = Theme.of(context);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
       child: Row(
         children: [
-          Flexible(
+          Expanded(
             child: Text(
               '${tasks.length} ${tasks.length == 1 ? 'file' : 'files'}',
               maxLines: 1,
@@ -389,10 +415,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
               ),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           TextButton.icon(
+            key: const ValueKey('downloads_clear_all_button'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
             onPressed: () => _handleClearAll(context, ref),
-            icon: const Icon(Icons.delete_sweep_outlined, size: 16),
+            icon: const Icon(Icons.clear_all_rounded, size: 18),
             label: const Text('Clear All'),
           ),
         ],
@@ -439,9 +470,11 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
               setState(() => _sortAscending = true);
               break;
             case 'pause_all':
+              ref.read(settingsProvider).haptics.triggerDownloadAction();
               ref.read(downloadManagerProvider.notifier).pauseAll();
               break;
             case 'resume_all':
+              ref.read(settingsProvider).haptics.triggerDownloadAction();
               _handleTaskAction(
                 () => ref.read(downloadManagerProvider.notifier).resumeAll(),
               );
@@ -503,7 +536,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                 value: 'pause_all',
                 child: Row(
                   children: [
-                    Icon(Icons.pause_circle_outline_rounded, size: 20),
+                    Icon(Icons.pause_rounded, size: 20),
                     SizedBox(width: 12),
                     Text('Pause All'),
                   ],
@@ -514,7 +547,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                 value: 'resume_all',
                 child: Row(
                   children: [
-                    Icon(Icons.play_circle_outline_rounded, size: 20),
+                    Icon(Icons.play_arrow_rounded, size: 20),
                     SizedBox(width: 12),
                     Text('Resume All'),
                   ],
@@ -525,7 +558,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                 value: 'clear_completed',
                 child: Row(
                   children: [
-                    Icon(Icons.delete_sweep_outlined, size: 20),
+                    Icon(Icons.clear_all_rounded, size: 20),
                     SizedBox(width: 12),
                     Text('Clear Completed'),
                   ],

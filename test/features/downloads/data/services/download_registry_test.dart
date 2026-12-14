@@ -97,7 +97,99 @@ void main() {
       expect(fromJson.platform, PlatformType.facebook);
       expect(fromJson.title, 'FB Video');
       expect(fromJson.fileSize, 5000000);
+      expect(fromJson.sourceUrl, isNull);
     });
+
+    test(
+      'persists explicit sourceUrl, derives YouTube URL, and stays backward-compatible',
+      () {
+        final explicitTask = DownloadTask(
+          id: 'task_fb',
+          mediaInfo: const MediaInfo(
+            id: 'fb_999',
+            title: 'FB Reel',
+            thumbnailUrl: '',
+            platform: PlatformType.facebook,
+            uploader: 'Creator',
+            duration: Duration(seconds: 30),
+            sourceUrl: 'https://www.facebook.com/reel/123456789',
+          ),
+          selectedStream: const StreamInfo(
+            url: 'https://video.fbcdn.net/stream.mp4',
+            qualityLabel: '720p',
+            codec: 'avc1',
+            container: 'mp4',
+          ),
+          filePath: '/tmp/fb_reel.mp4',
+          status: DownloadStatus.completed,
+          progress: 1.0,
+          createdAt: DateTime(2026, 3, 1),
+          completedAt: DateTime(2026, 3, 1),
+        );
+
+        final explicitRecord = DownloadRecord.fromTask(explicitTask);
+        expect(explicitRecord.originalUrl, 'https://video.fbcdn.net/stream.mp4');
+        expect(
+          explicitRecord.sourceUrl,
+          'https://www.facebook.com/reel/123456789',
+        );
+
+        final roundTripped = DownloadRecord.fromJson(explicitRecord.toJson());
+        expect(
+          roundTripped.sourceUrl,
+          'https://www.facebook.com/reel/123456789',
+        );
+        expect(
+          roundTripped.toTask().mediaInfo.sourceUrl,
+          'https://www.facebook.com/reel/123456789',
+        );
+
+        final ytTask = DownloadTask(
+          id: 'task_yt',
+          mediaInfo: const MediaInfo(
+            id: 'dQw4w9WgXcQ',
+            title: 'YT Video',
+            thumbnailUrl: '',
+            platform: PlatformType.youtube,
+            uploader: 'Channel',
+            duration: Duration(minutes: 3),
+          ),
+          selectedStream: const StreamInfo(
+            url: 'https://rr1---sn.googlevideo.com/videoplayback?id=1',
+            qualityLabel: '1080p',
+            codec: 'avc1',
+            container: 'mp4',
+          ),
+          filePath: '/tmp/yt.mp4',
+          status: DownloadStatus.completed,
+          progress: 1.0,
+          createdAt: DateTime(2026, 3, 1),
+          completedAt: DateTime(2026, 3, 1),
+        );
+
+        final ytRecord = DownloadRecord.fromTask(ytTask);
+        expect(
+          ytRecord.sourceUrl,
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        );
+        expect(ytRecord.sourceUrl, isNot(contains('googlevideo.com')));
+
+        // Legacy JSON without sourceUrl deserializes cleanly with null sourceUrl.
+        final legacyRecord = DownloadRecord.fromJson({
+          'id': 'legacy_1',
+          'originalUrl': 'https://example.com/cdn.mp4',
+          'platform': 'instagram',
+          'title': 'Legacy Clip',
+          'mediaType': 'video',
+          'fileFormat': 'mp4',
+          'fileSize': 1024,
+          'filePath': '/tmp/legacy.mp4',
+          'completedAt': '2026-01-01T00:00:00.000',
+        });
+        expect(legacyRecord.sourceUrl, isNull);
+        expect(legacyRecord.originalUrl, 'https://example.com/cdn.mp4');
+      },
+    );
   });
 
   group('DownloadRegistry Persistence', () {

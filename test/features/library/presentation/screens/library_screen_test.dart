@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediagrab/core/utils/file_utils.dart';
@@ -266,4 +267,57 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'options menu and Info dialog display and copy original video URL',
+    (tester) async {
+      String? copiedClipboardText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copiedClipboardText = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      const sourceUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+      final videoWithUrl = sampleVideo.copyWith(sourceUrl: sourceUrl);
+
+      await tester.pumpWidget(buildTestableScreen(items: [videoWithUrl]));
+      await tester.pumpAndSettle();
+
+      // 1. Copy directly from options bottom sheet
+      await tester.tap(find.byTooltip('Action menu'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Copy Original URL'), findsOneWidget);
+      await tester.tap(find.text('Copy Original URL'));
+      await tester.pumpAndSettle();
+
+      expect(copiedClipboardText, sourceUrl);
+      expect(find.text('Original video URL copied'), findsOneWidget);
+
+      // 2. Open Details dialog and verify URL + Copy URL button
+      copiedClipboardText = null;
+      await tester.tap(find.byTooltip('Action menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Details'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Original Video URL'), findsOneWidget);
+      expect(find.text(sourceUrl), findsOneWidget);
+      expect(find.text('Copy URL'), findsOneWidget);
+      expect(find.text('Open'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Copy URL'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy URL'));
+      await tester.pumpAndSettle();
+      expect(copiedClipboardText, sourceUrl);
+    },
+  );
 }

@@ -40,3 +40,14 @@ final playlistProvider = FutureProvider.family<PlaylistInfo?, String>((
   final extractor = factory.getExtractor(url);
   return extractor?.extractPlaylist(url);
 });
+
+/// Streams [PlaylistInfo] snapshots progressively as playlist pages load.
+final playlistStreamProvider = StreamProvider.family<PlaylistInfo?, String>((
+  ref,
+  url,
+) {
+  final factory = ref.watch(extractorFactoryProvider);
+  final extractor = factory.getExtractor(url);
+  if (extractor == null) return Stream.value(null);
+  return extractor.streamPlaylist(url);
+});

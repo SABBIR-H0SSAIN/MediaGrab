@@ -68,7 +68,8 @@ PlatformType detectPlatform(String url) {
         path.startsWith('/v/')) {
       return PlatformType.youtube;
     }
-    if (uri.queryParameters.containsKey('v')) {
+    if (uri.queryParameters.containsKey('v') ||
+        uri.queryParameters.containsKey('list')) {
       return PlatformType.youtube;
     }
   }

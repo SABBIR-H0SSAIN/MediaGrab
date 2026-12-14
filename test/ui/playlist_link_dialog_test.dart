@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mediagrab/core/theme/app_theme.dart';
 import 'package:mediagrab/features/extractor/presentation/widgets/batch_edit_link_dialog.dart';
 import 'package:mediagrab/features/home/presentation/widgets/quick_actions_row.dart';
@@ -66,6 +67,62 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('playlist dialog accepts music.youtube.com and root ?list= URLs', (
+    tester,
+  ) async {
+    final navigated = <String>[];
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder:
+              (_, _) => const Scaffold(
+                body: SingleChildScrollView(child: QuickActionsRow()),
+              ),
+        ),
+        GoRoute(
+          path: '/media-info',
+          builder: (_, state) {
+            final url = state.uri.queryParameters['url'] ?? '';
+            navigated.add(url);
+            return Scaffold(body: Text('Media: $url'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp.router(theme: AppTheme.dark(), routerConfig: router),
+      ),
+    );
+
+    for (final testUrl in const [
+      'https://music.youtube.com/playlist?list=PL_music',
+      'https://youtube.com/?list=PL_root',
+    ]) {
+      await tester.tap(find.text('Playlists'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), testUrl);
+      await tester.tap(find.text('Load Playlist'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a YouTube link containing a playlist.'),
+        findsNothing,
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(navigated.last, testUrl);
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+    expect(navigated, [
+      'https://music.youtube.com/playlist?list=PL_music',
+      'https://youtube.com/?list=PL_root',
+    ]);
   });
 
   testWidgets(

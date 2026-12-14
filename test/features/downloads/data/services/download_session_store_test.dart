@@ -79,4 +79,43 @@ void main() {
       );
     },
   );
+
+  test(
+    'persists and restores MediaInfo.sourceUrl backward-compatibly',
+    () {
+      final task = DownloadTask(
+        id: 'session-source-url',
+        mediaInfo: const MediaInfo(
+          id: 'dQw4w9WgXcQ',
+          title: 'Source URL Task',
+          thumbnailUrl: '',
+          duration: Duration(seconds: 90),
+          uploader: 'Author',
+          platform: PlatformType.youtube,
+          sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        ),
+        selectedStream: batchAdaptive,
+        status: DownloadStatus.paused,
+        progress: 0.25,
+        createdAt: DateTime(2026, 2, 1),
+      );
+
+      final encoded = DownloadSessionStore.taskJson(task);
+      expect(
+        encoded['sourceUrl'],
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      );
+      final restored = DownloadSessionStore.readTask(encoded);
+      expect(
+        restored.mediaInfo.sourceUrl,
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      );
+
+      // Legacy checkpoint without sourceUrl restores cleanly with null.
+      final legacyJson = Map<String, dynamic>.from(encoded)
+        ..remove('sourceUrl');
+      final legacyRestored = DownloadSessionStore.readTask(legacyJson);
+      expect(legacyRestored.mediaInfo.sourceUrl, isNull);
+    },
+  );
 }

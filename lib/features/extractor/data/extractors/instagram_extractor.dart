@@ -189,6 +189,7 @@ class InstagramExtractor extends BaseExtractor {
       uploader: uploader,
       platform: PlatformType.instagram,
       description: description,
+      sourceUrl: url.trim(),
     );
   }
 

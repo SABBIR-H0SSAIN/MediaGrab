@@ -15,6 +15,7 @@ import '../../domain/enums/download_status.dart';
 class DownloadRecord {
   final String id;
   final String originalUrl;
+  final String? sourceUrl;
   final PlatformType platform;
   final String title;
   final String? thumbnailUrl;
@@ -33,6 +34,7 @@ class DownloadRecord {
   const DownloadRecord({
     required this.id,
     required this.originalUrl,
+    this.sourceUrl,
     required this.platform,
     required this.title,
     this.thumbnailUrl,
@@ -48,6 +50,25 @@ class DownloadRecord {
     this.duration = Duration.zero,
     this.metadata = const {},
   });
+
+  static final RegExp _youtubeIdPattern = RegExp(r'^[a-zA-Z0-9_-]{11}$');
+
+  /// Resolves the canonical original source page URL without exposing CDN stream URLs.
+  static String? resolveSourceUrl({
+    String? sourceUrl,
+    required PlatformType platform,
+    required String mediaId,
+  }) {
+    final trimmed = sourceUrl?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) {
+      return trimmed;
+    }
+    if (platform == PlatformType.youtube &&
+        _youtubeIdPattern.hasMatch(mediaId)) {
+      return 'https://www.youtube.com/watch?v=$mediaId';
+    }
+    return null;
+  }
 
   /// Creates a [DownloadRecord] from an active or completed [DownloadTask].
   factory DownloadRecord.fromTask(DownloadTask task) {
@@ -78,9 +99,16 @@ class DownloadRecord {
             ? task.totalBytes!
             : (task.downloadedBytes ?? 0);
 
+    final resolvedSourceUrl = resolveSourceUrl(
+      sourceUrl: task.mediaInfo.sourceUrl,
+      platform: task.mediaInfo.platform,
+      mediaId: task.mediaInfo.id,
+    );
+
     return DownloadRecord(
       id: task.id,
       originalUrl: task.selectedStream.url,
+      sourceUrl: resolvedSourceUrl,
       platform: task.mediaInfo.platform,
       title: cleanTitle,
       thumbnailUrl: task.mediaInfo.thumbnailUrl,
@@ -114,6 +142,7 @@ class DownloadRecord {
         platform: platform,
         uploader: uploader ?? 'Unknown',
         duration: duration,
+        sourceUrl: sourceUrl,
       ),
       selectedStream: StreamInfo(
         url: originalUrl,
@@ -141,6 +170,7 @@ class DownloadRecord {
     return {
       'id': id,
       'originalUrl': originalUrl,
+      if (sourceUrl != null) 'sourceUrl': sourceUrl,
       'platform': platform.name,
       'title': title,
       'thumbnailUrl': thumbnailUrl,
@@ -197,9 +227,18 @@ class DownloadRecord {
       }
     } catch (_) {}
 
+    final metadata = (json['metadata'] as Map<String, dynamic>?) ?? const {};
+    final rawSourceUrl =
+        (json['sourceUrl'] as String?) ?? (metadata['sourceUrl'] as String?);
+    final trimmedSourceUrl = rawSourceUrl?.trim();
+
     return DownloadRecord(
       id: json['id'] as String? ?? '',
       originalUrl: json['originalUrl'] as String? ?? '',
+      sourceUrl:
+          (trimmedSourceUrl != null && trimmedSourceUrl.isNotEmpty)
+              ? trimmedSourceUrl
+              : null,
       platform: platform,
       title: json['title'] as String? ?? 'Untitled',
       thumbnailUrl: json['thumbnailUrl'] as String?,
@@ -213,7 +252,7 @@ class DownloadRecord {
       status: json['status'] as String? ?? 'completed',
       uploader: json['uploader'] as String?,
       duration: duration,
-      metadata: (json['metadata'] as Map<String, dynamic>?) ?? const {},
+      metadata: metadata,
     );
   }
 }

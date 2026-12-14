@@ -1,12 +1,16 @@
 import '../../../player/domain/playback_state.dart';
 import '../../../player/presentation/utils/playback_navigation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../shared/widgets/completed_media_tile.dart';
 import '../../../../core/utils/file_utils.dart';
 import '../../../../core/utils/url_parser.dart';
+import '../../../downloads/data/services/download_registry.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../providers/library_provider.dart';
 import '../widgets/filter_chips_bar.dart';
 import '../widgets/media_grid_item.dart';
@@ -143,12 +147,48 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
   }
 
+  String? _effectiveSourceUrl(LibraryMediaItem item) {
+    return DownloadRecord.resolveSourceUrl(
+      sourceUrl: item.sourceUrl,
+      platform: item.platform,
+      mediaId: item.id,
+    );
+  }
+
+  Future<void> _copyOriginalUrl(
+    BuildContext context,
+    WidgetRef ref,
+    String url,
+  ) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    ref.read(settingsProvider).haptics.triggerUiInteraction();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Original video URL copied'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openOriginalUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return;
+    }
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
   void _showActionsBottomSheet(
     BuildContext context,
     WidgetRef ref,
     LibraryMediaItem item,
   ) {
     final theme = Theme.of(context);
+    final originalUrl = _effectiveSourceUrl(item);
 
     showModalBottomSheet<void>(
       context: context,
@@ -212,12 +252,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       }
                     },
                   ),
+                  if (originalUrl != null)
+                    ListTile(
+                      leading: const Icon(Icons.link_rounded),
+                      title: const Text('Copy Original URL'),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        _copyOriginalUrl(context, ref, originalUrl);
+                      },
+                    ),
                   ListTile(
                     leading: const Icon(Icons.info_outline_rounded),
                     title: const Text('Details'),
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      _showInfoDialog(context, item);
+                      _showInfoDialog(context, ref, item);
                     },
                   ),
                   ListTile(
@@ -243,8 +292,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  void _showInfoDialog(BuildContext context, LibraryMediaItem item) {
+  void _showInfoDialog(
+    BuildContext context,
+    WidgetRef ref,
+    LibraryMediaItem item,
+  ) {
     final theme = Theme.of(context);
+    final originalUrl = _effectiveSourceUrl(item);
+    final parsedOriginalUri =
+        originalUrl != null ? Uri.tryParse(originalUrl) : null;
+    final canOpenOriginal =
+        parsedOriginalUri != null &&
+        (parsedOriginalUri.scheme == 'http' ||
+            parsedOriginalUri.scheme == 'https');
 
     showDialog<void>(
       context: context,
@@ -267,9 +327,74 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   _buildInfoRow('Quality', item.qualityLabel!, theme),
                 if (item.platform != PlatformType.unknown)
                   _buildInfoRow('Platform', item.platform.displayName, theme),
+                if (originalUrl != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Original Video URL',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        SelectableText(
+                          originalUrl,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                              ),
+                              onPressed:
+                                  () => _copyOriginalUrl(
+                                    context,
+                                    ref,
+                                    originalUrl,
+                                  ),
+                              icon: const Icon(Icons.copy_rounded, size: 16),
+                              label: const Text('Copy URL'),
+                            ),
+                            if (canOpenOriginal)
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                onPressed: () => _openOriginalUrl(originalUrl),
+                                icon: const Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Open'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
+          actionsAlignment: MainAxisAlignment.end,
+          actionsPadding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),

@@ -74,6 +74,7 @@ class LibraryMediaItem extends Equatable {
   final DateTime downloadedAt;
   final String? qualityLabel;
   final String? uploader;
+  final String? sourceUrl;
 
   const LibraryMediaItem({
     required this.id,
@@ -88,6 +89,7 @@ class LibraryMediaItem extends Equatable {
     required this.downloadedAt,
     this.qualityLabel,
     this.uploader,
+    this.sourceUrl,
   });
 
   /// Creates a [LibraryMediaItem] from an authoritative [DownloadRecord].
@@ -105,6 +107,7 @@ class LibraryMediaItem extends Equatable {
       downloadedAt: record.completedAt,
       qualityLabel: record.qualityLabel,
       uploader: record.uploader,
+      sourceUrl: record.sourceUrl,
     );
   }
 
@@ -162,6 +165,7 @@ class LibraryMediaItem extends Equatable {
     DateTime? downloadedAt,
     String? qualityLabel,
     String? uploader,
+    String? sourceUrl,
   }) {
     return LibraryMediaItem(
       id: id ?? this.id,
@@ -176,6 +180,7 @@ class LibraryMediaItem extends Equatable {
       downloadedAt: downloadedAt ?? this.downloadedAt,
       qualityLabel: qualityLabel ?? this.qualityLabel,
       uploader: uploader ?? this.uploader,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
     );
   }
 
@@ -193,6 +198,7 @@ class LibraryMediaItem extends Equatable {
     downloadedAt,
     qualityLabel,
     uploader,
+    sourceUrl,
   ];
 }
 
@@ -304,6 +310,11 @@ class LibraryNotifier extends StateNotifier<List<LibraryMediaItem>> {
       downloadedAt: task.completedAt ?? task.createdAt,
       qualityLabel: task.selectedStream.qualityLabel,
       uploader: task.mediaInfo.uploader,
+      sourceUrl: DownloadRecord.resolveSourceUrl(
+        sourceUrl: task.mediaInfo.sourceUrl,
+        platform: task.mediaInfo.platform,
+        mediaId: task.mediaInfo.id,
+      ),
     );
 
     // Register with authoritative persistent registry
