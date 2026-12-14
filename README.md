@@ -32,13 +32,13 @@
 
 | Feature | What you can do |
 | --- | --- |
-| Quality selection | Choose from available video resolutions and audio formats. Separate YouTube video and audio tracks are merged when needed. |
-| Download queue | Track progress, transfer speed, and estimated time remaining. Pause, resume, cancel, or retry individual tasks. |
-| Batch downloads | Prepare playlist items or multiple links, review selections, and queue the included items. |
-| Media library | Search completed MediaGrab downloads, filter by source or media type, and switch between grid and list views. |
-| Playback | Watch completed videos in the app or open audio with a compatible app on the device. |
-| Appearance | Use system, light, dark, or AMOLED themes, with optional wallpaper-based colors on supported devices. |
-| Preferences | Configure download concurrency, storage location, preferred quality, audio format, and cellular network behavior. |
+| Quality selection | Choose from available video resolutions and audio formats with fast stream extraction and original-language audio preference (avoiding auto-dubbed tracks). Separate YouTube video and audio tracks are merged automatically when needed. |
+| Playlists & batch downloads | Browse YouTube playlists in a YouTube-style inline view showing all videos with progressive ready-first loading and loading skeletons, or prepare multiple links in Batch Download, review qualities, and queue concurrently. |
+| Download queue | Track progress, transfer speed, and estimated time remaining. Pause, resume, cancel, or retry individual tasks, use right-aligned bulk controls (`Pause All`, `Resume All`, `Clear All`), and copy or open each downloaded video's original URL. |
+| Media library | Search completed MediaGrab downloads, filter by source or media type, switch between grid and list views, and inspect or copy the original video URL from Details or options menus. |
+| In-app playback | Watch completed videos and listen to audio in the Media3 ExoPlayer-backed player with docked mini-player, Picture-in-Picture, system-synced volume gestures, responsive red scrub bar, swipe-down minimize with haptic feedback, and sleep timer. |
+| Appearance & haptics | Use System, Light, Dark, or true-black AMOLED themes with a Modern Blue default, 8 collapsible accent palettes that keep neutral surfaces stable, optional Material You wallpaper colors, and per-action Vibration Feedback toggles. |
+| Preferences | Configure download concurrency, storage location, preferred quality, audio format, cellular behavior, playback controls, and per-place vibration feedback. |
 
 ### Supported sources
 
@@ -59,7 +59,7 @@ Support for additional platforms will be prioritized based on community demand a
 3. Start the download and follow its progress in Downloads.
 4. Open completed media from Downloads or the Library.
 
-For playlists or multiple links, use the batch flow to review items and their quality selections before queueing. The Library displays registered MediaGrab downloads; it does not scan unrelated device files.
+For playlists, paste a YouTube playlist link (from the Home link field or Playlists quick action) to browse all playlist videos inline as they stream in and download individual items or the full playlist. For multiple links, use Batch Download to review ready items first while remaining links load. Downloaded videos store their original video URL so you can easily copy or reopen the source link from Details or the item menu in Downloads and Library. The Library displays registered MediaGrab downloads; it does not scan unrelated device files.
 
 ## Getting started
 
@@ -105,8 +105,8 @@ lib/
 │   ├── extractor/  Source adapters, stream selection, and batch preparation
 │   ├── downloads/  Queue, transfers, media processing, and persistence
 │   ├── library/    Completed-media browsing and filtering
-│   ├── player/     In-app video playback
-│   └── settings/   Preferences and appearance
+│   ├── player/     In-app Media3 video/audio playback and mini-player
+│   └── settings/   Preferences, color themes, and vibration feedback
 ├── routing/        App routes
 └── shared/         Reusable widgets
 android/            Android configuration and native resources
@@ -126,6 +126,7 @@ Run the following checks from the repository root before submitting a change:
 flutter pub get
 dart analyze
 flutter test --reporter expanded
+(cd android && ./gradlew :app:testDebugUnitTest --console=plain)
 flutter build apk --release
 ```
 
@@ -134,6 +135,7 @@ flutter build apk --release
 | `flutter pub get` | Resolve dependencies; review any lockfile changes. |
 | `dart analyze` | Check Dart code for static analysis issues. |
 | `flutter test --reporter expanded` | Run the complete Flutter test suite. |
+| `(cd android && ./gradlew :app:testDebugUnitTest --console=plain)` | Run Android native unit tests (including Media3 `PlaybackService`). |
 | `flutter build apk --release` | Build the Android APK using the normal app entrypoint. |
 
 Run tests and builds serially when they share a build directory. Automated fixtures do not establish live platform availability or Android background reliability; report device and live-source checks separately.

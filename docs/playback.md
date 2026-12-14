@@ -38,8 +38,11 @@ swipe directly shrink the live surface into the docked mini-player, including
 landscape fullscreen, without an intermediate portrait player. The destination
 is always the portrait app/mini-player; the host releases that orientation request
 when playback is closed. Platform orientation requests never block navigation. Dragging uses global pointer coordinates, follows the finger to the dock, and
-commits after a screen-relative distance or a downward fling. A short or cancelled
-drag animates back; a new drag can interrupt that return animation. The docked mini-player
+commits after a screen-relative distance or a downward fling, firing
+`HapticFeedback.mediumImpact()` once when crossing the commit threshold (with
+hysteresis) or on a fast downward flick when swipe-down haptics are enabled. A
+short or cancelled drag animates back; a new drag can interrupt that return
+animation. The docked mini-player
 sits above bottom navigation (or the safe bottom on details/batch routes). Tap or
 swipe up restores the same session. Close/Stop releases playback. Disabling the
 automatic mini-player makes route departure stop playback.
@@ -50,7 +53,10 @@ seek target; seeks clamp and pending requests coalesce. Transport controls hide 
 then return smoothly. Pause cancels pending playback intent.
 Control/icon hit regions are separate from video gestures. Horizontal swipes seek; sufficiently dominant
 vertical swipes minimize. Optional side volume/brightness gestures take precedence
-on their configured side and start disabled. The center lane remains available
+on their configured side and start disabled. Volume adjustments and mute sync
+directly with Android's system media volume (`AudioManager.STREAM_MUSIC`) via
+`PlaybackService` and its `VOLUME_CHANGED_ACTION` receiver rather than a local
+player-only gain. The center lane remains available
 for downward minimizing when both side adjustments are enabled. Screen lock exposes only Unlock.
 
 Background/screen-off audio, supported PiP, audio-only availability and automatic
@@ -66,7 +72,10 @@ the final five seconds. Default timers start only for a new queue; minimizing,
 restoring or native automatic advancement does not reset them. Timer cancellation
 and expiry restore the user's volume.
 
-Playback preferences use `settings_playback_v1` through the existing
+Playback preferences use `settings_playback_v1` and per-action vibration
+feedback preferences use `settings_haptics_v1` (master toggle plus individual
+toggles for player swipe-down minimize, seek/scrub bar, 2× hold/screen lock,
+download actions, and paste/UI interactions) through the existing
 SettingsNotifier and SharedPreferences. Defaults are validated, writes ordered,
 and existing settings/download stores remain compatible. No active playback is
 persisted for automatic restart after process death. Android separately saves up
@@ -77,7 +86,9 @@ start at zero. This history never changes registry records or media files. Flutt
 native service is still alive.
 
 The full-player reference layout uses three central Previous/Play/Next controls,
-an outlined settings header and a full-width red timeline. Below it, time sits
+an outlined settings header and a full-width 56dp-tall direct pan/tap red
+timeline scrub bar (with 150 ms throttled live seeking and optimistic
+post-release seek hold). Below it, time sits
 on the left and mute/speed/fullscreen sit together on the right. There is no
 separate skip/lock/sleep strip. Fit, external-open, sleep and lock actions live
 in the settings sheet. Double-tap bursts show a compact cumulative duration and animated directional

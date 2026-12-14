@@ -19,7 +19,7 @@ Contributions that extend MediaGrab to additional media platforms are welcome. O
 Use the existing extraction and download boundaries:
 
 1. Implement `BaseExtractor` and register the adapter with `ExtractorFactory`. Extend platform URL detection as needed.
-2. Return real `MediaInfo` and `StreamInfo` entries for the source's available muxed, video-only, and audio-only streams. Preserve the user's selected format and pass companion audio through the existing download manager and engine.
+2. Return real `MediaInfo` (populating optional `sourceUrl` with the original page link) and `StreamInfo` entries for the source's available muxed, video-only, and audio-only streams. Preserve the user's selected format and pass companion audio through the existing download manager and engine.
 3. Use the shared download and `MediaMerger` paths. Route playlist or multi-link submissions through `enqueueBatchMediaDownloads` rather than adding separate queue or file-handling logic.
 4. Add fixtures and tests for URL detection, metadata, stream selection, error handling, and any new container or codec behavior at the shared merge boundary.
 5. Update the README's supported-source list once the integration is implemented. Report live checks separately from fixture coverage and document known restrictions.
@@ -86,6 +86,7 @@ Run Flutter commands serially when they share the same build directory; concurre
 flutter pub get
 dart analyze
 flutter test --reporter expanded
+(cd android && ./gradlew :app:testDebugUnitTest --console=plain)
 flutter build apk --release
 ```
 

@@ -12,6 +12,7 @@ java -version
 flutter pub get
 dart analyze
 flutter test --reporter expanded
+(cd android && ./gradlew :app:testDebugUnitTest --console=plain)
 flutter build apk --release
 ```
 
@@ -23,12 +24,12 @@ Run relevant focused tests during implementation, then the complete required che
 
 | Change | Evidence to collect |
 | --- | --- |
-| Extractor or quality selection | URL/response fixtures, exact stream/codec/dimensions/fps selection, companion audio, and meaningful errors. Label any live requests separately. |
+| Extractor or quality selection | URL/response fixtures (including `?list=` playlists), progressive playlist streaming, original-language (never auto-dubbed) audio selection, exact stream/codec/dimensions/fps selection, companion audio, and meaningful errors. Label any live requests separately. |
 | Queue, retry, pause/cancel | FIFO/capacity, stopped-state guards, writer completion, same-ID retry, preserved partials, and released slots. |
-| Persistence or deletion | Existing-format restoration, ordered writes, missing-file filtering, duplicate observation, and deletion success before record removal. |
+| Persistence or deletion | Existing-format restoration (including backward-compatible optional `sourceUrl` and `settings_haptics_v1`), ordered writes, missing-file filtering, duplicate observation, and deletion success before record removal. |
 | Storage | Unwritable directory fallback, physical writability probe, unique-name collision handling, and preservation of earlier files. |
 | Merge or validation | Compatible/incompatible codecs, missing/invalid timing, copy failure, cancellation, source preservation, and final validation. |
-| UI or player | Navigation, small layouts, theme variants, typed-input preservation, and async initialization/disposal/lifecycle behavior. |
+| UI or player | Navigation, small layouts, neutral-locked palette variants/AMOLED/dynamic themes, per-place vibration settings, swipe-down haptics, system-volume sync, red scrub bar, typed-input preservation, and async initialization/disposal/lifecycle behavior. |
 | Android service or plugin | Actual merged manifest, selected-device service state, cleanup when idle, and native behavior affected by the change. |
 
 ## Device work

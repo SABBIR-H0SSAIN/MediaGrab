@@ -15,7 +15,7 @@ MediaGrab uses Flutter, manual Riverpod providers, and feature directories with 
 | `lib/features/downloads/` | Settings/connectivity policy, FIFO execution, transport, media processing, output validation, and persistence. |
 | `lib/features/library/` | Search/filter/sort projections of registered completed media. |
 | `lib/features/player/` | App-scoped local audio/video session, full/mini-player presentation, gestures, playback preferences and native service bridge. |
-| `lib/features/settings/` | Persisted preferences and appearance controls. |
+| `lib/features/settings/` | Persisted preferences, color theme palettes, and per-place vibration feedback (`settings_haptics_v1`). |
 | `lib/core/` | Themes, brand artwork, file/URL/storage utilities, and download notifications. |
 | `lib/routing/`, `lib/shared/` | Routes, navigation shell, and reusable widgets. |
 
@@ -38,13 +38,13 @@ flowchart TD
     Completed --> Playback[Playback or safe external opening]
 ```
 
-The manager owns cellular checks, configured directories, and concurrency preferences. The engine owns admission, execution, cancellation, and completion. UI code owns navigation. Every playlist or multi-URL enqueue uses the shared helper so directory resolution, filename sanitization, and companion audio remain consistent.
+The manager owns cellular checks, configured directories, and concurrency preferences. The engine owns admission, execution, cancellation, and completion. UI code owns navigation. Every playlist or multi-URL enqueue uses `enqueueBatchMediaDownloads` (3-worker bounded stream resolution, container-compatible companion audio `mp4`→AAC / `webm`→Opus, directory resolution, filename sanitization, and `sourceUrl` preservation).
 
 ## Extraction and source extensions
 
-`ExtractorFactory` owns registered `BaseExtractor` adapters and closes them according to the existing client ownership contracts. Manual FutureProvider families expose metadata, streams, and playlists.
+`ExtractorFactory` owns registered `BaseExtractor` adapters (including `streamPlaylist`) and closes them according to the existing client ownership contracts. Manual FutureProvider and StreamProvider families expose metadata, streams, and progressive playlists (`playlistStreamProvider` alongside `playlistProvider`).
 
-YouTube extraction preserves the primary metadata request, official oEmbed fallback, default manifest attempt, legacy client fallbacks, and maintained VisionOS recovery. Native stream recovery remains available, but does not guarantee recovery from every attestation or access restriction. Exact itag, codec, dimensions, frame rate, and companion-audio selection must survive recovery.
+YouTube extraction preserves the primary metadata request, official oEmbed fallback, default manifest attempt, manifest deduplication (`_inFlightManifests`), session `_preferVisionOs` fast-path (reset in `clearCache()`), legacy client fallbacks, and maintained VisionOS recovery. Playlist extraction caches bounded results and streams progressively with Innertube `/browse` and `/next` fallbacks (retaining items without `channelId`). Native stream recovery remains available, but does not guarantee recovery from every attestation or access restriction. Exact itag, codec, dimensions, frame rate, and original-language (never auto-dubbed) companion-audio selection must survive recovery.
 
 Facebook and Instagram adapters parse source HTML/JSON and shared social stream representations. New adapters return real muxed, video-only, or audio-only `StreamInfo` entries and use the existing manager, engine, and shared merger. See [platform contribution guidance](CONTRIBUTING.md#adding-support-for-another-platform).
 
@@ -56,9 +56,10 @@ YouTube runs use cancellation tokens and acknowledged writer completion before r
 
 | Store | Purpose and compatibility boundary |
 | --- | --- |
-| `mediagrab_download_registry_v1` and `mediagrab_registry.json` | Authoritative completed-media records and documents backup. Existing IDs and fields remain compatible. |
-| `mediagrab_download_session_v1` | Selected streams, task state, paths, byte counts, companion audio, and native-task checkpoints. |
+| `mediagrab_download_registry_v1` and `mediagrab_registry.json` | Authoritative completed-media records and documents backup. Existing IDs and fields remain compatible (`originalUrl` retains stream URL; optional `sourceUrl` persists the original video page URL). |
+| `mediagrab_download_session_v1` | Selected streams, task state, paths, byte counts, optional `sourceUrl`, companion audio, and native-task checkpoints. |
 | `batch_draft_v2` | Batch selections, overrides, inclusion flags, and linked task state. |
+| `settings_playback_v1` and `settings_haptics_v1` | Serialized JSON playback preferences and per-action vibration feedback preferences (with corrupt-JSON fallback). |
 
 Restoration hydrates completed registry records, reconnects native jobs, and restores interrupted in-process/queued work paused for explicit Resume. Batch edits debounce and flush on disposal/background transitions. SharedPreferences and lifecycle callbacks cannot guarantee persistence before sudden process death.
 
@@ -80,7 +81,7 @@ Output selection physically probes writability and falls back to app documents/M
 
 The indexed navigation shell contains `/home`, `/downloads`, `/library`, and `/settings`. Details, batch preparation, and player routes sit outside it. New downloads select `/downloads?tab=active`; recent completed-media navigation selects `/downloads?tab=completed`. Completed audio and video use the in-app player with URI-encoded file path and title. Playback-only entry adapters snapshot the current visible list into an immutable queue. Explicit external opening still uses `openMediaFile`.
 
-Ordinary widgets use semantic theme colors. System/light/dark, wallpaper colors, and true-black AMOLED remain supported. Native Android resources own the single launch splash; `HeroBackground` and `HeroWavePalette` own the current Flutter brand artwork.
+Ordinary widgets use semantic theme colors. System/light/dark, Modern Blue default with 8 curated palettes (neutral surfaces/text/borders locked across palettes when `dynamicScheme == null`), optional wallpaper colors (`dynamicColors` defaults to `false`), and true-black AMOLED remain supported. Downloads and Library surface each item's stored original video URL (`http`/`https` only) with Copy and Open actions. Native Android resources own the single launch splash; `HeroBackground` and `HeroWavePalette` own the current Flutter brand artwork.
 
 ## Android background execution
 
@@ -98,14 +99,18 @@ serialized operations and generation guards; rapid seeks coalesce against the
 last requested position. Closing releases playback; leaving the full player
 minimizes unless automatic mini-player is disabled.
 
-On Android, `PlaybackService` owns one Media3 ExoPlayer and an optional media
-session. `PlaybackBridge` binds Flutter commands/events and a SurfaceProducer
-texture without owning the player's lifetime. Its separate `mediaPlayback`
-foreground service/channel never substitutes for either download dataSync
-service. Audio-only/background playback disables video tracks and detaches the
-surface; foreground/PiP reattaches it to the same player. Sleep deadlines use
-native elapsed realtime. Playback preferences live under `settings_playback_v1`;
-completed records, download sessions and batch drafts retain their formats.
+On Android, `PlaybackService` owns one Media3 ExoPlayer, an optional media
+session, and `AudioManager.STREAM_MUSIC` system-volume synchronization
+(`VOLUME_CHANGED_ACTION`). `PlaybackBridge` binds Flutter commands/events and a
+SurfaceProducer texture without owning the player's lifetime. Its separate
+`mediaPlayback` foreground service/channel never substitutes for either download
+dataSync service. Audio-only/background playback disables video tracks and
+detaches the surface; foreground/PiP reattaches it to the same player. The full
+player uses a 56dp direct pan/tap red scrub bar and threshold/flick haptic
+feedback on swipe-down minimize. Sleep deadlines use native elapsed realtime.
+Playback and vibration preferences live under `settings_playback_v1` and
+`settings_haptics_v1`; completed records, download sessions and batch drafts
+retain their backward-compatible formats.
 
 The existing video_player package remains the portable/test adapter and is still
 used by diagnostic probes. There is no iOS runner; native iOS playback features

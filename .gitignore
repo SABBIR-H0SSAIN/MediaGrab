@@ -48,3 +48,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Release signing and packaged release artifacts
+android/key.properties
+*.jks
+*.keystore
+release-assets/
